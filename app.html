@@ -608,14 +608,14 @@
         <li>Group info → <b>Group settings</b>: turn ON <b>Approve new members</b>, and set <b>Add other members</b> to <b>Only admins</b>.</li>
         <li>Group info → <b>Invite to group via link</b> → <b>Copy link</b>.</li>
         <li><b>Paste it below</b> and tap Save. Students never see it directly.</li>
-        <li>Tap <b>Send group link to everyone</b>. Each person on the list gets their own one-time link by email.</li>
+        <li>Tap <b>Turn on the Join button</b>. Everyone on the list gets a "Join the WhatsApp group" button on their own ticket page (no emails). Tell them to open their sign-up link again on their phone.</li>
         <li>Approve the join requests in WhatsApp. Anyone you don't recognise from the list: reject.</li>
       </ol>
       <div style="display:grid;grid-template-columns:1fr auto;gap:8px">
         <input id="gLink" type="url" inputmode="url" placeholder="Paste here: https://chat.whatsapp.com/…">
         <button class="btn btn-small" id="gSave" type="button">Save</button>
       </div>
-      <button class="btn btn-pink" id="gSend" type="button" style="margin-top:10px">Send group link to everyone</button>
+      <button class="btn btn-pink" id="gSend" type="button" style="margin-top:10px">Turn on the Join button for everyone</button>
       <div class="msg" id="gMsg" style="margin-top:6px"></div>
       </div>
     </details>
@@ -1044,10 +1044,11 @@
     if (!cur || !guests) return;
     var ok = guests.filter(function (g) { return !g.removed && !g.suspicious; });
     var sent = ok.filter(function (g) { return g.groupSent; }).length, opened = ok.filter(function (g) { return g.groupOpened; }).length;
+    var mailed = ok.filter(function (g) { return g.groupMailed; }).length;
     var closed = cur.status === 'Closed' || cur.status === 'Done';
-    $('grpSum').textContent = cur.groupLink && sent ? sent + '/' + ok.length + ' sent, ' + opened + ' opened' : closed ? 'Ready: send the links' : 'Set up after sign-ups close';
+    $('grpSum').textContent = cur.groupLink && sent ? sent + '/' + ok.length + ' can join, ' + opened + ' joined' : closed ? 'Ready: turn on the Join button' : 'Set up after sign-ups close';
     if (!cur.groupLink) $('gMsg').textContent = 'No group link saved yet.';
-    else $('gMsg').textContent = 'Links sent: ' + sent + ' of ' + ok.length + ', Opened: ' + opened + '. Kicked, banned and suspicious people never get a link.';
+    else $('gMsg').textContent = 'Join button on for ' + sent + ' of ' + ok.length + '. Joined: ' + opened + '. Kicked, banned and suspicious people never get it.';
   }
   $('gSave').onclick = function () {
     if (!cur) return;
@@ -1061,15 +1062,13 @@
   $('gSend').onclick = function () {
     if (!cur) return;
     if (!cur.groupLink) { $('gMsg').textContent = 'Paste the WhatsApp group link and tap Save first.'; return; }
-    $('gSend').disabled = true; $('gMsg').textContent = 'Sending emails… this can take a minute.';
+    $('gSend').disabled = true; $('gMsg').textContent = 'Turning it on…';
     api('sendGroupLinks', { event: cur.id, base: BASE }).then(function (r) {
       $('gSend').disabled = false;
       if (!r.ok) { $('gMsg').textContent = r.error || 'Could not send.'; return; }
-      var t = 'Sent ' + r.sent + ' new link' + (r.sent === 1 ? '' : 's') + '. Already had one: ' + r.already + '.';
-      if (r.left) t += ' ' + r.left + ' still waiting: Gmail only allows about 100 emails a day, so tap this button again tomorrow to send the rest.';
-      if (r.failed) t += ' ' + r.failed + ' failed (bad email?).';
+      var t = 'Done. ' + (r.ready === undefined ? r.sent + r.already + r.left : r.ready) + ' guests now have the Join button on their ticket page' + (r.fresh ? ' (' + r.fresh + ' new)' : '') + '. No emails are sent. Tell them to open their sign-up link again on their phone.';
       $('gMsg').textContent = t; loadGuests();
-    }).catch(function () { $('gSend').disabled = false; $('gMsg').textContent = 'Still sending or no connection. Wait a minute, then reopen the event to check.'; });
+    }).catch(function () { $('gSend').disabled = false; $('gMsg').textContent = 'No connection. Try again.'; });
   };
   $('reopenBtn').onclick = function () {
     if (!cur) return;

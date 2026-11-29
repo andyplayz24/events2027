@@ -279,30 +279,46 @@
   var DEVICE = sget('lfigp_dev');
   if (!DEVICE) { DEVICE = 'D' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); sset('lfigp_dev', DEVICE); }
   var T = new URLSearchParams(location.search).get('t') || '';
-  if (!/^[A-Z0-9]+\.[A-Z0-9]{6,}$/i.test(T)) { $('noWhy').textContent = "This link isn't valid. Only people on the list get a personal link, by email."; show('vNo'); return; }
+  if (!/^[A-Z0-9]+\.[A-Z0-9]{6,}$/i.test(T)) { $('noWhy').textContent = "This link isn't valid. Open your own ticket page and tap Join the WhatsApp group."; show('vNo'); return; }
   function no(msg) { $('noWhy').textContent = msg; show('vNo'); }
+  // One try at the server. Busy or no answer: wait a little and try again by itself (longer each time), for about two minutes.
+  function ask(body, n) {
+    n = n || 0;
+    function again() {
+      if (n >= 14) return Promise.resolve({ ok: false, busy: true });
+      $('btn').textContent = n > 1 ? 'Lots of people right now. Still trying…' : 'Checking…';
+      return new Promise(function (ok) { setTimeout(ok, Math.min(12000, 1000 * Math.pow(1.5, n)) + Math.random() * 1500); }).then(function () { return ask(body, n + 1); });
+    }
+    return fetch(API, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, credentials: 'omit', redirect: 'follow' })
+      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        var busy = r && !r.ok && (r.busy || /lock|timeout|too many|simultaneous|lots of people|try again/i.test(r.error || '')) && !r.mismatch && !r.wait && !r.code;
+        return busy ? again() : r;
+      }, function () { return again(); });
+  }
+  var going = false;
   $('btn').onclick = function () {
+    if (going) return;
     var phone = $('phone').value.trim(), err = $('err');
     err.textContent = '';
     if (phone.replace(/\D/g, '').length < 8) { err.textContent = 'Type the WhatsApp number you signed up with.'; return; }
-    $('btn').disabled = true; $('btn').textContent = 'Checking…';
-    fetch(API, { method: 'POST', body: JSON.stringify({ action: 'joinGroup', t: T, phone: phone, device: DEVICE }),
-                 headers: { 'Content-Type': 'text/plain;charset=utf-8' }, credentials: 'omit', redirect: 'follow' })
-      .then(function (r) { return r.json(); })
-      .then(function (r) {
-        $('btn').disabled = false; $('btn').textContent = 'Open the WhatsApp group';
-        if (r && r.ok && /^https:\/\/chat\.whatsapp\.com\//.test(r.link)) {
-          $('okTitle').textContent = 'You\'re verified, ' + String(r.name || '').split(' ')[0] + '!';
-          // The group link is never shown on the page (nothing to copy or long-press): the phone is handed straight to WhatsApp.
-          var open = function () { location.replace(r.link); };
-          $('go').onclick = open; show('vOk');
-          setTimeout(open, 900);
-          return;
-        }
-        if (r && /match/i.test(r.error || '')) { err.textContent = r.error; return; }
-        no((r && r.error) || 'Something went wrong. Try again.');
-      })
-      .catch(function () { $('btn').disabled = false; $('btn').textContent = 'Open the WhatsApp group'; err.textContent = 'No connection. Try again.'; });
+    going = true; $('btn').disabled = true; $('btn').textContent = 'Checking…';
+    ask({ action: 'joinGroup', t: T, phone: phone, device: DEVICE }).then(function (r) {
+      going = false; $('btn').disabled = false; $('btn').textContent = 'Open the WhatsApp group';
+      if (r && r.ok && /^https:\/\/chat\.whatsapp\.com\//.test(r.link)) {
+        $('okTitle').textContent = 'You\'re verified, ' + String(r.name || '').split(' ')[0] + '!';
+        // The group link is never shown on the page (nothing to copy or long-press): the phone is handed straight to WhatsApp.
+        // Tapping the button always works, also inside mail apps; the automatic hand-over a moment later is only a shortcut.
+        $('go').onclick = function () { location.href = r.link; };
+        show('vOk');
+        setTimeout(function () { try { location.replace(r.link); } catch (e) {} }, 900);
+        return;
+      }
+      // Only a real "no" shows the Sorry screen. A wrong number, a group that is not open yet or a busy server stay on this page.
+      if (r && (r.code === 'link' || r.code === 'no' || r.code === 'used')) { no(r.error); return; }
+      if (r && r.busy) { err.textContent = 'It is very busy right now. Tap the button again in a minute.'; return; }
+      err.textContent = (r && r.error) || 'That didn\'t go through. Tap the button again.';
+    });
   };
   $('phone').onkeydown = function (e) { if (e.key === 'Enter') $('btn').onclick(); };
 })();

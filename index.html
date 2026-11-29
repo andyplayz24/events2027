@@ -156,6 +156,7 @@
   select { padding-left:10px; }
   .phBtns { flex:1; display:flex; flex-direction:column; gap:8px; min-width:0; }
   .phBtns .phBtn { flex:none; padding:13px 12px; }
+  .joinBtn { display:block; text-align:center; text-decoration:none; padding:15px 16px; border-radius:12px; border:1px solid var(--line, #2a2a2a); color:var(--text, #f4efe6); font-weight:600; font-size:16px; margin-top:10px; }
   .phLink { background:none; border:0; padding:4px 0; color:var(--muted); font-size:13px; font-weight:500; text-decoration:underline; text-align:left; width:auto; }
 
 
@@ -320,6 +321,7 @@
         </div>
       </div>
       <button id="saveBtn" type="button" class="hidden">Save to Photos</button>
+      <a id="joinBtn" class="joinBtn hidden" href="#" rel="noopener">Join the WhatsApp group</a>
       <p class="hint" id="mailHint">Show this QR code at the door. It works once, so don't share it.</p>
     </div>
 
@@ -431,16 +433,19 @@
     }, 'image/png');
   }
 
-  function call(p) {
+  function call(p, keep) {
     return fetch(API, { method: 'POST', body: JSON.stringify(p), headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                        credentials: 'omit', redirect: 'follow' }).then(function (r) { return r.json(); });
+                        credentials: 'omit', redirect: 'follow', keepalive: !!keep }).then(function (r) { return r.json(); });
   }
   // Lots of people at the same moment: when the server says it is busy (or doesn't answer properly), the page waits a
   // little and tries again by itself. Signing up twice with the same details just gives the same ticket back.
-  function callR(p, tries, onWait) {
+  function callR(p, tries, onWait, n) {
+    n = n || 0;
     function again() {
-      if (onWait) onWait();
-      return new Promise(function (ok) { setTimeout(ok, 1200 + Math.random() * 2800); }).then(function () { return callR(p, tries - 1, onWait); });
+      if (onWait) onWait(n + 1);
+      // 1st retry after about 2 seconds, then a little longer each time, up to 15 seconds apart.
+      var wait = Math.min(15000, 1200 * Math.pow(1.5, n)) + Math.random() * 2500;
+      return new Promise(function (ok) { setTimeout(ok, wait); }).then(function () { return callR(p, tries - 1, onWait, n + 1); });
     }
     return call(p).then(function (res) {
       var busy = res && !res.ok && (res.busy || /lock timeout|too many|simultaneous|lots of people|try again in a minute/i.test(res.error || ''));
@@ -469,23 +474,25 @@
   }
   function showBlocked(info) {
     blocked = true; if (info || !store.get(BK)) store.set(BK, String(Date.now()));
-    if (info) store.set(BI, JSON.stringify(info));
+    if (info) { info.event = EVENT_ID; store.set(BI, JSON.stringify(info)); }
     var bi = info; if (!bi) { try { bi = JSON.parse(store.get(BI) || '{}'); } catch (e) { bi = {}; } }
     $('blockWhy').textContent = blockReasonText(bi || {});
     show('vBlocked');
   }
   // The exact reason, shown on the "Sorry" screen.
   function blockReasonText(bi) {
-    var end = ' Because of that, sign-ups from this device are now blocked, and opening the link again won\'t work.';
+    var evOnly = bi.why === 'phone' || bi.why === 'email';
+    var end = evOnly ? ' Because of that, you can\'t sign up for this event any more, and opening the link again won\'t work. You can still sign up for the next event.'
+      : ' Because of that, sign-ups from this device are now blocked, and opening the link again won\'t work.';
     var why;
-    if (bi.why === 'phone') why = 'The WhatsApp number you entered' + (bi.phone ? ' (' + bi.phone + ')' : '') + ' is not a valid number.';
-    else if (bi.why === 'email') why = 'You entered an email that is not valid, twice. Your QR ticket is sent to your email, so a real one is needed.';
+    if (bi.why === 'phone') why = 'You typed a wrong WhatsApp number twice. You had one chance to fix it.';
+    else if (bi.why === 'email') why = 'You typed a wrong email or number twice. You had one chance to fix it.';
     else if (bi.why === 'banned') why = 'You were banned by the organisers.';
     else if (bi.why === 'photo') why = 'Your profile photo didn\'t show your face, twice. A clear photo of your face is needed to get in.';
     else why = 'You picked grade ' + (bi.grade || '9 or 10') + '. This event is only for grades 11 and 12.';
     if (bi.matched) {
       var what = { device: 'This phone or laptop', phone: 'Your WhatsApp number', email: 'Your email', name: 'Your name' }[bi.matched] || 'Your details';
-      var short = { phone: 'a fake WhatsApp number', email: 'a fake email used twice', banned: 'being banned by the organisers', photo: 'a photo with no face, twice' }[bi.why] ||
+      var short = { phone: 'a wrong WhatsApp number typed twice', email: 'a wrong email typed twice', banned: 'being banned by the organisers', photo: 'a photo with no face, twice' }[bi.why] ||
         ('signing up as grade ' + (bi.grade || '9 or 10'));
       why = what + ' matches someone who is already blocked (blocked for ' + short + ').';
     }
@@ -503,17 +510,27 @@
   // Only Andrea can lift it, by typing YES in the "Unblock" column of the sheet's "Blocked" tab.
   // Blocked once = blocked for every event on this phone.
   var BK = 'lfigp_blocked', BI = 'lfigp_bi';
-  // Phone numbers no longer block anyone: a phone that was blocked for its number is let back in straight away.
-  try { if (JSON.parse(store.get(BI) || '{}').why === 'phone') { store.del(BK); store.del(BI); } } catch (e) {}
-  if (store.get(BK)) showBlocked();
+  // A wrong email or number twice only blocks ONE event: on another event's link that block is not shown.
+  // (A wrong grade, a ban or two bad selfies still block every event.)
+  var bi0 = {}; try { bi0 = JSON.parse(store.get(BI) || '{}'); } catch (e) {}
+  var otherEvent = (bi0.why === 'phone' || bi0.why === 'email') && bi0.event !== EVENT_ID;
+  if (store.get(BK) && !otherEvent) showBlocked();
   var FB = 'lfigp_fb_' + EVENT_ID;
   var FULL_TXT = 'Sorry, this event is fully booked. See you at the next one!';
-  var deviceCheck = call({ action: 'checkDevice', device: DEVICE, event: EVENT_ID }).then(function (r) {
+  // One request when the page opens (event details + is this phone blocked). It keeps trying quietly if the server is busy.
+  var hello = EVENT_ID ? callR({ action: 'hello', device: DEVICE, event: EVENT_ID }, 60).then(function (h) {
+    if (h && (h.event || h.error === 'not_found')) return h;
+    // An older server that does not know "hello" yet: ask the two old questions instead.
+    return Promise.all([callR({ action: 'eventInfo', event: EVENT_ID }, 8), call({ action: 'checkDevice', device: DEVICE, event: EVENT_ID }).catch(function () { return null; })])
+      .then(function (a) { var r = a[0] || {}; r.device = a[1]; return r; });
+  }) : Promise.resolve(null);
+  var deviceCheck = hello.then(function (h) {
+    var r = h && h.device;
     if (r && r.fullyBooked) store.set(FB, '1');
-    if (r && r.blocked && r.why === 'phone') return;
     if (r && r.blocked) {
       var old = {}; try { old = JSON.parse(store.get(BI) || '{}'); } catch (e) {}
-      if (r.why && !old.why) { old.why = r.why; old.grade = r.grade || old.grade; store.set(BI, JSON.stringify(old)); }
+      // The server decides. What this phone remembers is only reused when it is about the same block.
+      if (otherEvent || (r.why && old.why !== r.why)) { showBlocked({ why: r.why || '', grade: r.grade || old.grade || '', name: old.name || '', email: old.email || '', phone: old.phone || '' }); return; }
       showBlocked(); return;
     }
     function lift() { blocked = false; store.del(BK); store.del(BI); show('vLoading'); loadEvent(); }
@@ -541,6 +558,7 @@
     if (r.state !== 'valid') { r.code = EVENT_ID.toUpperCase() + '|' + r.id; r.state = 'valid'; }
     setTimeout(function () { if (note) { $('mailHint').textContent = note; $('tTag').textContent = note.split('.')[0]; $('saveBtn').classList.add('hidden'); } }, 0);
     fill('evName', r.event); document.querySelector('#vTicket .evMeta').textContent = r.date || ''; document.title = r.event;
+    if (r.join && /^https:\/\/andyplayz24\.github\.io\//.test(r.join)) { $('joinBtn').href = r.join; $('joinBtn').classList.remove('hidden'); } else $('joinBtn').classList.add('hidden');
     $('tName').textContent = r.name; $('tGrade').textContent = r.grade; setSchool(r.school);
     ticket = r.state === 'valid' ? { name: r.name, grade: r.grade, school: r.school || '', id: r.id, code: r.code, words: r.words || '', event: r.event, date: r.date || '' } : null;
     $('saveBtn').classList.toggle('hidden', r.state !== 'valid');
@@ -576,14 +594,20 @@
   var watching = false;
   function watchTicket(id) {
     clearInterval(pollT);
-    pollT = setInterval(function () { if (!document.hidden) checkTicket(id).catch(function () {}); }, 30000);
-    if (!watching) { watching = true; document.addEventListener('visibilitychange', function () { if (!document.hidden && $('qr').getAttribute('data-code')) checkTicket(id).catch(function () {}); }); }
+    pollT = setInterval(function () { if (!document.hidden) checkTicket(id).catch(function () {}); }, 240000 + Math.random() * 120000);
+    var lastLook = Date.now();
+    if (!watching) { watching = true; document.addEventListener('visibilitychange', function () { if (!document.hidden && $('qr').getAttribute('data-code') && Date.now() - lastLook > 60000) { lastLook = Date.now(); checkTicket(id).catch(function () {}); } }); }
   }
   function openTicket(id) {
-    checkTicket(id).then(function (r) {
-      if (!r || !r.ok) { $('invalidMsg').textContent = (r && r.error) || 'This ticket link isn\'t valid.'; show('vInvalid'); return; }
-      if (r.state === 'valid') watchTicket(id);
-    }).catch(function () { $('invalidMsg').textContent = 'No internet connection. Connect and reload this page.'; show('vInvalid'); });
+    callR({ action: 'ticket', event: EVENT_ID, t: id }, 30).then(function (r) {
+      if (r && r.ok) { renderTicket(r); if (r.state === 'valid') watchTicket(id); return; }
+      // A remembered ticket that no longer exists: forget it and show the sign-up form again.
+      if (MINE) { MINE = false; TKT = ''; if (r && !r.busy) store.del(TK); loadEvent(); return; }
+      $('invalidMsg').textContent = (r && r.error) || 'This ticket link isn\'t valid.'; show('vInvalid');
+    }).catch(function () {
+      if (MINE) { MINE = false; TKT = ''; loadEvent(); return; }
+      $('invalidMsg').textContent = 'No internet connection. Connect and reload this page.'; show('vInvalid');
+    });
   }
   function loadEvent() {
     if (TKT && EVENT_ID) { openTicket(TKT); return; }
@@ -592,7 +616,7 @@
     // Speed: the form shows straight away (they can start typing); the event name/status fill in a second later.
     if (store.get(FB)) { $('closedMsg').textContent = FULL_TXT; show('vClosed'); }
     else { show('vForm'); setTimeout(function () { loadFace().catch(function () {}); }, 300); }
-    Promise.all([callR({ action: 'eventInfo', event: EVENT_ID }, 8), deviceCheck]).then(function (all) {
+    Promise.all([hello, deviceCheck]).then(function (all) {
       var r = all[0];
       if (blocked) return;
       // Only a link that really doesn't exist shows "invalid". A busy server just leaves the form up.
@@ -601,6 +625,7 @@
       document.title = ev.name;
       // Some events don't ask for a selfie (the organisers choose per event).
       // The organisers choose per event: a photo is required, optional (the guest decides), or not asked at all.
+      READY = true;
       PHOTO_MODE = ev.photo === false ? 'off' : ev.photoMode === 'optional' ? 'optional' : 'required';
       SHOW_PHOTO = PHOTO_MODE !== 'off'; NEED_PHOTO = PHOTO_MODE === 'required';
       $('photoField').classList.toggle('hidden', !SHOW_PHOTO);
@@ -617,10 +642,12 @@
       if (!ev.open) show('vClosed');
       else if (!document.querySelector('#vForm.on')) show('vForm');
     }).catch(function () {
-      $('invalidMsg').textContent = 'No internet connection. Connect and reload this page.';
-      show('vInvalid');
+      // The form is never taken away from someone who is filling it in. Sign-up itself still works and checks everything.
     });
   }
+  // Their ticket is remembered on this phone: opening the same link again shows it (with the WhatsApp group button when it is ready).
+  var TK = 'lfigp_tk_' + EVENT_ID, MINE = false;
+  if (!TKT && EVENT_ID && /^T-[A-Z0-9]{6}$/.test(store.get(TK) || '')) { TKT = store.get(TK); MINE = true; }
   loadEvent();
 
   // Face photo: cropped to a square and shrunk on the phone (about 25 KB), plus a tiny thumbnail for the guest list.
@@ -776,8 +803,31 @@
   };
   $('photo').onchange = onPick; $('photoLib').onchange = onPick;
   var NEED_PHOTO = true, SHOW_PHOTO = true, PHOTO_MODE = 'required';
+  var T0 = 0, PRESSES = 0, SURE = false, READY = false;
+  ['input', 'change', 'focusin'].forEach(function (evn) { $('f').addEventListener(evn, function () { if (!T0) T0 = Date.now(); }, true); });
+  $('email').addEventListener('input', function () { SURE = false; fixBox(''); });
+  // "Did you mean rima@gmail.com?" with two buttons: use it, or keep what they typed.
+  function fixBox(fix) {
+    var old = $('fixBox'); if (old) old.remove();
+    if (!fix) return;
+    var box = document.createElement('div'); box.id = 'fixBox'; box.style.cssText = 'display:grid;gap:8px;margin-top:10px';
+    var yes = document.createElement('button'); yes.type = 'button'; yes.className = 'phBtn'; yes.textContent = 'Yes, use ' + fix;
+    var no = document.createElement('button'); no.type = 'button'; no.className = 'phLink'; no.textContent = 'No, my email is right';
+    yes.onclick = function () { $('email').value = fix; SURE = false; box.remove(); $('err').textContent = ''; $('btn').click(); };
+    no.onclick = function () { SURE = true; box.remove(); $('err').textContent = ''; $('btn').click(); };
+    box.appendChild(yes); box.appendChild(no); $('err').insertAdjacentElement('afterend', box);
+  }
   $('f').addEventListener('submit', function (e) {
-    e.preventDefault();
+    e.preventDefault(); PRESSES++;
+    // The event's settings (is a photo needed?) have not arrived yet because the server is busy: wait for them, then carry on by itself.
+    if (!READY) {
+      var b0 = $('btn'); b0.disabled = true; b0.textContent = 'One moment…';
+      hello.then(function () { return new Promise(function (ok) { setTimeout(ok, 50); }); }).then(function () {
+        b0.disabled = false; b0.textContent = 'Get my ticket';
+        if (READY) b0.click(); else if ($('vForm').classList.contains('on')) $('err').textContent = 'Could not reach the server. Check your internet, then tap Get my ticket again.';
+      }, function () { b0.disabled = false; b0.textContent = 'Get my ticket'; $('err').textContent = 'Could not reach the server. Check your internet, then tap Get my ticket again.'; });
+      return;
+    }
     var name = $('name').value.trim(), email = $('email').value.trim(), grade = $('grade').value, phone = $('phone').value.trim(), gender = $('gender').value,
         school = $('school').value.replace(/\s+/g, ' ').trim();
     var err = $('err');
@@ -797,9 +847,8 @@
         words.some(function (w) { return /^[A-Za-z'.-]+$/.test(w) && w.length > 3 && !/[aeiouy]/i.test(w); })) { err.textContent = 'Please enter your real first and last name.'; return; }
     var pd = phone.replace(/\D/g, '');
     if (!pd) { err.textContent = 'Please enter your WhatsApp number.'; return; }
-    // Any number from any country works: 8 to 15 digits, with or without + in front. Nobody is blocked for a phone number.
-    var pn = pd.replace(/^00/, '');
-    if (pn.length < 8 || pn.length > 15 || /^(\d)\1+$/.test(pn)) { err.textContent = 'That WhatsApp number doesn\'t look complete. Check it and try again.'; return; }
+    // Any number from any country works (8 to 15 digits, with or without + in front). A number that cannot be real is judged
+    // by the server: one chance to fix it, the second wrong email or number blocks them for this event.
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = 'Please enter a valid email address.'; return; }
     var btn = $('btn');
     if (SHOW_PHOTO && checking) {
@@ -809,16 +858,19 @@
       return;
     }
     if (NEED_PHOTO && !PHOTO) { err.textContent = 'Add a photo of your face: tap Take a selfie or Choose from your photos.'; return; }
-    btn.disabled = true; btn.textContent = 'Getting your ticket…';
-    var slow = setTimeout(function () { if (btn.disabled) btn.textContent = 'Lots of people right now. Stay on this page…'; }, 9000);
-    callR({ action: 'signup', event: EVENT_ID, name: name, grade: grade, email: email, phone: phone, gender: gender, school: school, photo: SHOW_PHOTO ? PHOTO : '', thumb: SHOW_PHOTO ? THUMB : '', device: DEVICE }, 7,
-          function () { btn.textContent = 'Lots of people right now. Stay on this page…'; }).then(function (res) {
+    btn.disabled = true; btn.textContent = 'Getting your ticket…'; fixBox('');
+    var queued = false;
+    var slow = setTimeout(function () { if (btn.disabled && !queued) btn.textContent = 'Lots of people right now. Stay on this page…'; }, 9000);
+    var sig = { ms: T0 ? Date.now() - T0 : 0, tries: PRESSES, wd: navigator.webdriver ? 1 : 0 };
+    // Busy server: the page stays in the queue and keeps trying by itself for several minutes. Nobody has to press again.
+    callR({ action: 'signup', event: EVENT_ID, name: name, grade: grade, email: email, phone: phone, gender: gender, school: school, photo: SHOW_PHOTO ? PHOTO : '', thumb: SHOW_PHOTO ? THUMB : '', device: DEVICE, sure: SURE, sig: sig }, 30,
+          function (n) { queued = true; btn.textContent = n > 2 ? 'You\'re in the queue. Stay on this page…' : 'Lots of people right now. Stay on this page…'; }).then(function (res) {
       clearTimeout(slow);
       if (res && res.fullyBooked) { store.set(FB, '1'); $('closedMsg').textContent = FULL_TXT; show('vClosed'); return; }
       if (res && res.full) { $('closedMsg').textContent = res.error; show('vClosed'); return; }
       if (res && res.waitlist) {
         if (res.told === 'full') {
-          $('closedMsg').textContent = 'Error: too full. Sorry, see you in the next one!';
+          $('closedMsg').textContent = 'Sorry, the event is full. See you at the next one!';
           show('vClosed'); return;
         }
         $('waitWhy').textContent = "You're on the waiting list. If you don't get contacted by Andrea, Alexandre or William, it means the event is fully out of capacity. See you in the next one!";
@@ -826,27 +878,31 @@
       }
       if (res && (res.blocked || res.kicked)) { showBlocked({ name: name, email: email, grade: res.grade || grade, phone: phone, why: res.why || '', matched: res.matched || '' }); return; }
       if (!res || !res.ok) {
-        err.textContent = (res && res.error) || 'Something went wrong. Try again.';
+        err.textContent = (res && res.busy) ? 'Still very busy. Tap Get my ticket again in a minute. Your details are kept.' : ((res && res.error) || 'Something went wrong. Tap Get my ticket again.');
         btn.disabled = false; btn.textContent = 'Get my ticket';
+        if (res && res.suggest) fixBox(String(res.suggest));
         return;
       }
+      store.set(TK, res.id);
       $('tName').textContent = res.name; $('tGrade').textContent = res.grade; $('tId').textContent = res.id; setSchool(res.school || school);
       ticket = { name: res.name, grade: res.grade, school: res.school || school, id: res.id, code: res.code, words: res.words || '', event: res.eventName || document.querySelector('#vTicket .ev').textContent, date: (document.querySelector('#vTicket .evMeta') || {}).textContent || '' };
       $('mailHint').textContent = 'We also emailed you this QR code. Show it at the door. It works once, so don\'t share it.';
-      if (res.emailed === false) $('mailHint').textContent = 'Save this QR code now: tap Save or take a screenshot. The email could not be sent. Show it at the door. It works once, so don\'t share it.';
       $('tTag').textContent = 'You\'re on the list'; $('qr').className = '';
       $('qr').innerHTML = '';
       $('saveBtn').classList.remove('hidden'); $('saveBtn').textContent = 'Save to Photos';
       if (res.words) {
         $('tWords').textContent = res.words.split(' ').join('\n'); $('tWords').classList.remove('hidden'); $('tId').textContent = '';
         $('mailHint').textContent = 'We also emailed you a picture of these words. Show them at the door. They work once, so keep them to yourself.';
-        if (res.emailed === false) $('mailHint').textContent = 'Save these words now: tap Save or take a screenshot. The email could not be sent. Show them at the door. They work once, so keep them to yourself.';
       } else {
         $('tWords').classList.add('hidden');
         new QRCode($('qr'), { text: res.code, width: 440, height: 440, colorDark: '#000000', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
       }
       $('qr').setAttribute('data-code', res.code);
       show('vTicket'); watchTicket(res.id);
+      // The ticket is on screen already. The email is asked for separately, so nobody waits for it.
+      if (res.mail === 'later') call({ action: 'mailTicket', event: EVENT_ID, t: res.id, device: DEVICE }, true).then(function (m) {
+        if (m && m.mail === 'limit') $('mailHint').textContent = (res.words ? 'Save these words now: tap Save or take a screenshot. ' : 'Save this QR code now: tap Save or take a screenshot. ') + 'Your email will arrive later (today\'s emails are used up). Opening this link again on this phone also shows your ticket.';
+      }).catch(function () {});
       try { if (navigator.vibrate) navigator.vibrate([30, 50, 70]); } catch (e) {}
     }).catch(function () {
       clearTimeout(slow);
