@@ -608,14 +608,15 @@
         <li>Group info → <b>Group settings</b>: turn ON <b>Approve new members</b>, and set <b>Add other members</b> to <b>Only admins</b>.</li>
         <li>Group info → <b>Invite to group via link</b> → <b>Copy link</b>.</li>
         <li><b>Paste it below</b> and tap Save. Students never see it directly.</li>
-        <li>Tap <b>Turn on the Join button</b>. Everyone on the list gets a "Join the WhatsApp group" button on their own ticket page (no emails). Tell them to open their sign-up link again on their phone.</li>
+        <li>That's it: every ticket already has a WhatsApp group button. It starts working the moment you save the link (before that it says "opens soon").</li>
         <li>Approve the join requests in WhatsApp. Anyone you don't recognise from the list: reject.</li>
       </ol>
       <div style="display:grid;grid-template-columns:1fr auto;gap:8px">
         <input id="gLink" type="url" inputmode="url" placeholder="Paste here: https://chat.whatsapp.com/…">
         <button class="btn btn-small" id="gSave" type="button">Save</button>
       </div>
-      <button class="btn btn-pink" id="gSend" type="button" style="margin-top:10px">Turn on the Join button for everyone</button>
+      <button class="btn btn-pink hidden" id="gSend" type="button" style="margin-top:10px">Turn on the Join button for everyone</button>
+      <button class="btn btn-ghost hidden" id="gToggle" type="button" style="margin-top:10px;width:100%">Stop the group button</button>
       <div class="msg" id="gMsg" style="margin-top:6px"></div>
       </div>
     </details>
@@ -891,7 +892,7 @@
     if (queue.length) { flush(); return; }
     if (view === 'vEvents') loadEvents();
     else if (view === 'vEvent' || view === 'vScan') loadGuests();
-    if (view === 'vScan' && cur && Date.now() - (photoAt[cur.id] || 0) > 60000) prefetchPhotos();
+    if ((view === 'vScan' || view === 'vEvent') && cur && Date.now() - (photoAt[cur.id] || 0) > 60000) prefetchPhotos();
   }
   setInterval(function () { if (!document.hidden) refresh(); }, LIVE_MS);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
@@ -936,7 +937,9 @@
     api('events').then(function (r) {
       pending = Math.max(0, pending - 1);
       if (!r.ok) { $('evMsg').textContent = r.error; return; }
-      events = r.events; jset('bq_events', events); $('evMsg').textContent = ''; renderEvents();
+      events = r.events;
+      if (cur) events.forEach(function (e) { if (e.id === cur.id) Object.keys(pin).forEach(function (k) { if (Date.now() <= pin[k].until) e[k] = pin[k].v; }); });
+      jset('bq_events', events); $('evMsg').textContent = ''; renderEvents();
       // Free the space used by events that no longer exist, then keep every active event saved for offline.
       try { var keep = {}; events.forEach(function (e) { keep[e.id] = 1; });
         for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i), m = /^bq_gt?_(.+)$/.exec(k || ''); if (m && !keep[m[1]]) localStorage.removeItem(k); } } catch (e) {}
@@ -972,10 +975,12 @@
   function openEvent(id) {
     cur = events.find(function (e) { return e.id === id; }) || cur;
     if (!cur) return;
+    dirty = {}; pin = {};
     guests = jget('bq_g_' + cur.id, []); filter = 'all'; gfilter = 'all'; $('search').value = '';
     Array.prototype.forEach.call($('gfilters').querySelectorAll('.chip'), function (x) { x.classList.toggle('on', x.getAttribute('data-g') === 'all'); });
     Array.prototype.forEach.call($('filters').querySelectorAll('.chip'), function (x) { x.classList.toggle('on', x.getAttribute('data-f') === 'all'); });
     renderEventHeader(); renderGuests(true);
+    setTimeout(prefetchPhotos, 600);
     $('delConfirm').classList.add('hidden'); $('delBtn').classList.remove('hidden');
     go('vEvent');
   }
@@ -1022,21 +1027,39 @@
     if (cur && cur.photo === false) parts.push('no selfie'); else if (cur && cur.photoMode === 'optional') parts.push('selfie optional');
     $('limSum').textContent = parts.length ? parts.join(', ') : 'No limits';
   }
+  // Editing must feel instant and must never "jump back":
+  //  - dirty: a field you are typing in (or changed and have not saved yet) is left alone when the page refreshes;
+  //  - pin: a value you just saved stays as you set it, even if an older answer from the server arrives a moment later.
+  var dirty = {}, pin = {};
+  var EDIT_IDS = ['lBoys', 'lGirls', 'lTotal', 'lG11L', 'lG11O', 'lPhoto', 'lTicket', 'ePrice', 'gLink'];
+  EDIT_IDS.forEach(function (id) { ['input', 'change'].forEach(function (evn) { $(id).addEventListener(evn, function () { dirty[id] = true; }); }); });
+  function clean(ids) { ids.forEach(function (id) { delete dirty[id]; }); }
+  function pinSet(o) { Object.keys(o).forEach(function (k) { pin[k] = { v: o[k], until: Date.now() + 30000 }; if (cur) cur[k] = o[k]; }); if (cur) events.forEach(function (e) { if (e.id === cur.id) Object.keys(o).forEach(function (k) { e[k] = o[k]; }); }); }
+  function unpin(keys) { keys.forEach(function (k) { delete pin[k]; }); }
+  function applyEvent(ev) {
+    Object.keys(pin).forEach(function (k) {
+      if (Date.now() > pin[k].until || String(ev[k]) === String(pin[k].v)) delete pin[k]; else ev[k] = pin[k].v;
+    });
+    Object.assign(cur, ev);
+  }
+  function setF(id, v) { if (dirty[id] || document.activeElement === $(id)) return; $(id).value = v; }
   function renderEventHeader() {
     $('eName').textContent = cur.name;
     $('crumb').textContent = cur.name;
     paintReady();
     $('ePill').className = 'pill ' + cur.status; $('ePill').textContent = cur.status;
     $('eSub').textContent = [fmtDay(cur.date), cur.location, cur.price].filter(Boolean).join(', ');
-    if (document.activeElement !== $('ePrice')) $('ePrice').value = cur.price || '';
+    setF('ePrice', cur.price || '');
     Array.prototype.forEach.call($('seg').children, function (b) { b.classList.toggle('on', b.getAttribute('data-s') === cur.status); });
     $('segHint').textContent = HINTS[cur.status] || '';
-    $('lBoys').value = cur.boysLimit === undefined ? '' : cur.boysLimit; $('lGirls').value = cur.girlsLimit === undefined ? '' : cur.girlsLimit; $('lTotal').value = cur.totalLimit === undefined ? '' : cur.totalLimit;
-    $('lPhoto').value = cur.photo === false ? '0' : cur.photoMode === 'optional' ? 'opt' : '1'; $('lTicket').value = cur.ticket === 'words' ? 'words' : 'qr';
+    setF('lBoys', cur.boysLimit === undefined ? '' : cur.boysLimit); setF('lGirls', cur.girlsLimit === undefined ? '' : cur.girlsLimit); setF('lTotal', cur.totalLimit === undefined ? '' : cur.totalLimit);
+    setF('lPhoto', cur.photo === false ? '0' : cur.photoMode === 'optional' ? 'opt' : '1'); setF('lTicket', cur.ticket === 'words' ? 'words' : 'qr');
     setTicketMode();
-    $('lG11L').value = cur.g11Lfigp === undefined ? '' : cur.g11Lfigp; $('lG11O').value = cur.g11Other === undefined ? '' : cur.g11Other;
+    setF('lG11L', cur.g11Lfigp === undefined ? '' : cur.g11Lfigp); setF('lG11O', cur.g11Other === undefined ? '' : cur.g11Other);
     setStats(cur.stats || { signedUp: 0, checkedIn: 0, paid: 0 });
-    $('gLink').value = cur.groupLink || '';
+    setF('gLink', cur.groupSaved || cur.groupLink || '');
+    $('gToggle').classList.toggle('hidden', !(cur.groupSaved || cur.groupLink));
+    $('gToggle').textContent = cur.groupOff ? 'Turn the group button back on' : 'Stop the group button';
     $('grpNudge').classList.toggle('hidden', !(cur.status === 'Closed' || cur.status === 'Done'));
     groupStatus();
   }
@@ -1046,18 +1069,31 @@
     var sent = ok.filter(function (g) { return g.groupSent; }).length, opened = ok.filter(function (g) { return g.groupOpened; }).length;
     var mailed = ok.filter(function (g) { return g.groupMailed; }).length;
     var closed = cur.status === 'Closed' || cur.status === 'Done';
-    $('grpSum').textContent = cur.groupLink && sent ? sent + '/' + ok.length + ' can join, ' + opened + ' joined' : closed ? 'Ready: turn on the Join button' : 'Set up after sign-ups close';
-    if (!cur.groupLink) $('gMsg').textContent = 'No group link saved yet.';
-    else $('gMsg').textContent = 'Join button on for ' + sent + ' of ' + ok.length + '. Joined: ' + opened + '. Kicked, banned and suspicious people never get it.';
+    $('grpSum').textContent = cur.groupOff ? 'Stopped' : cur.groupLink ? opened + ' of ' + ok.length + ' joined' : 'Paste the group link to open it';
+    if (cur.groupOff) $('gMsg').textContent = 'Stopped by you. Tickets say "WhatsApp group (closed for now)". The link is kept.';
+    else if (!cur.groupLink) $('gMsg').textContent = 'No group link saved yet. Tickets show "WhatsApp group (opens soon)" until you save one.';
+    else $('gMsg').textContent = 'The group button on every ticket is working. Joined so far: ' + opened + ' of ' + ok.length + '. Kicked, banned and suspicious people never get it.';
   }
   $('gSave').onclick = function () {
     if (!cur) return;
-    var v = $('gLink').value.trim();
-    $('gMsg').textContent = 'Saving…';
-    api('updateEvent', { event: cur.id, groupLink: v }).then(function (r) {
-      if (!r.ok) { $('gMsg').textContent = r.error || 'Could not save.'; return; }
-      cur.groupLink = r.event.groupLink; $('gMsg').textContent = v ? 'Group link saved. Now tap Send group link to everyone.' : 'Group link removed.';
-    }).catch(function () { $('gMsg').textContent = 'No connection. Try again.'; });
+    var v = $('gLink').value.trim(), id = cur.id, before = { groupLink: cur.groupLink, groupSaved: cur.groupSaved, groupOff: cur.groupOff };
+    if (v && !/^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]{10,}/.test(v)) { $('gMsg').textContent = 'That isn\'t a WhatsApp group invite link. It should start with https://chat.whatsapp.com/'; return; }
+    clean(['gLink']); pinSet({ groupLink: v, groupSaved: v, groupOff: false }); renderEventHeader();
+    $('gMsg').textContent = v ? 'Saved. The group button on every ticket works now, for everyone who signs up from now on too. You only do this once.' : 'Group link removed. Tickets say "opens soon".';
+    api('updateEvent', { event: id, groupLink: v }).then(function (r) {
+      if (!r.ok) { unpin(['groupLink', 'groupSaved', 'groupOff']); if (cur && cur.id === id) { Object.assign(cur, before); renderEventHeader(); $('gMsg').textContent = r.error || 'Could not save.'; } }
+    }).catch(function () { unpin(['groupLink', 'groupSaved', 'groupOff']); if (cur && cur.id === id) { Object.assign(cur, before); dirty.gLink = true; renderEventHeader(); $('gMsg').textContent = 'No connection. Not saved: tap Save again.'; } });
+  };
+  // Stop the group button for a while (tickets then say "closed for now"), or turn it back on. The saved link is kept.
+  $('gToggle').onclick = function () {
+    if (!cur) return;
+    var id = cur.id, saved = cur.groupSaved || cur.groupLink || '', off = !cur.groupOff, before = { groupLink: cur.groupLink, groupSaved: cur.groupSaved, groupOff: cur.groupOff };
+    if (!saved) return;
+    pinSet({ groupOff: off, groupLink: off ? '' : saved, groupSaved: saved }); renderEventHeader();
+    $('gMsg').textContent = off ? 'Stopped. Nobody can join from their ticket until you turn it back on.' : 'Back on. The group button on every ticket works again.';
+    api('updateEvent', { event: id, groupOn: off ? '0' : '1' }).then(function (r) {
+      if (!r.ok) { unpin(['groupLink', 'groupSaved', 'groupOff']); if (cur && cur.id === id) { Object.assign(cur, before); renderEventHeader(); $('gMsg').textContent = r.error || 'Could not change it.'; } }
+    }).catch(function () { unpin(['groupLink', 'groupSaved', 'groupOff']); if (cur && cur.id === id) { Object.assign(cur, before); renderEventHeader(); $('gMsg').textContent = 'No connection. Not changed: try again.'; } });
   };
   $('gSend').onclick = function () {
     if (!cur) return;
@@ -1076,32 +1112,37 @@
     api('updateEvent', { event: cur.id, totalLimit: '', status: 'Open' }).then(function (r) {
       $('reopenBtn').disabled = false;
       if (!r.ok) return;
-      cur.totalLimit = ''; cur.status = 'Open'; $('lTotal').value = ''; renderEventHeader();
+      clean(['lTotal']); pinSet({ totalLimit: '', status: 'Open' }); renderEventHeader();
       $('limMsg').textContent = 'Sign-ups reopened. The total limit is removed (set a new one any time).';
     }).catch(function () { $('reopenBtn').disabled = false; $('limMsg').textContent = 'No connection. Try again.'; });
   };
   // Admins can see and change the entry price here. The Sheet reads the same price, so nothing else has to be edited.
   $('ePriceBtn').onclick = function () {
     if (!cur) return;
-    var id = cur.id, v = $('ePrice').value.trim();
-    $('ePriceBtn').disabled = true; $('ePriceMsg').textContent = 'Saving…';
+    var id = cur.id, v = $('ePrice').value.trim(), before = cur.price;
+    // Shown as saved straight away; it stays as typed while the server catches up.
+    clean(['ePrice']); pinSet({ price: v }); renderEventHeader(); renderEvents();
+    $('ePriceMsg').textContent = v ? 'Saved. The entry price is now ' + v + '.' : 'Saved. No price is set.';
     api('updateEvent', { event: id, price: v }).then(function (r) {
-      $('ePriceBtn').disabled = false;
-      if (!r.ok) { $('ePriceMsg').textContent = r.error || 'Could not save.'; return; }
-      events.forEach(function (e) { if (e.id === id) e.price = r.event.price; });
-      if (cur && cur.id === id) { cur.price = r.event.price; $('ePrice').value = cur.price || ''; $('eSub').textContent = [fmtDay(cur.date), cur.location, cur.price].filter(Boolean).join(', '); }
-      $('ePriceMsg').textContent = v ? 'Saved. The entry price is now ' + v + '.' : 'Saved. No price is set.';
-    }).catch(function () { $('ePriceBtn').disabled = false; $('ePriceMsg').textContent = 'No connection. Try again.'; });
+      if (!r.ok) { unpin(['price']); if (cur && cur.id === id) { cur.price = before; renderEventHeader(); $('ePriceMsg').textContent = r.error || 'Could not save.'; } }
+    }).catch(function () { unpin(['price']); if (cur && cur.id === id) { cur.price = before; dirty.ePrice = true; $('ePriceMsg').textContent = 'No connection. Not saved: tap Save price again.'; } });
   };
   $('limBtn').onclick = function () {
     if (!cur) return;
-    var b = $('lBoys').value.trim(), g = $('lGirls').value.trim(), t = $('lTotal').value.trim(), gl = $('lG11L').value.trim(), go11 = $('lG11O').value.trim();
-    $('limMsg').textContent = 'Saving…';
-    api('updateEvent', { event: cur.id, boysLimit: b, girlsLimit: g, totalLimit: t, g11Lfigp: gl, g11Other: go11, photo: $('lPhoto').value, ticket: $('lTicket').value }).then(function (r) {
-      if (!r.ok) { $('limMsg').textContent = r.error || 'Could not save.'; return; }
-      cur.boysLimit = r.event.boysLimit; cur.girlsLimit = r.event.girlsLimit; cur.totalLimit = r.event.totalLimit; cur.g11Lfigp = r.event.g11Lfigp; cur.g11Other = r.event.g11Other; cur.photo = r.event.photo; cur.photoMode = r.event.photoMode; cur.ticket = r.event.ticket; setTicketMode(); setStats(cur.stats);
-      $('limMsg').textContent = 'Saved. Boys: ' + (b || 'no limit') + ', Girls: ' + (g || 'no limit') + ', Total: ' + (t || 'no limit') + ', G11 LFIGP: ' + (gl || 'no limit') + ', G11 other: ' + (go11 || 'no limit') + '.';
-    }).catch(function () { $('limMsg').textContent = 'No connection. Try again.'; });
+    var id = cur.id, b = $('lBoys').value.trim(), g = $('lGirls').value.trim(), t = $('lTotal').value.trim(), gl = $('lG11L').value.trim(), go11 = $('lG11O').value.trim();
+    var ph = $('lPhoto').value, tk = $('lTicket').value, ids = ['lBoys', 'lGirls', 'lTotal', 'lG11L', 'lG11O', 'lPhoto', 'lTicket'];
+    var num = function (x) { var n = parseInt(String(x).replace(/\D/g, ''), 10); return isNaN(n) ? '' : n; };
+    var keys = ['boysLimit', 'girlsLimit', 'totalLimit', 'g11Lfigp', 'g11Other', 'photo', 'photoMode', 'ticket'], before = {};
+    keys.forEach(function (k2) { before[k2] = cur[k2]; });
+    // Shown as saved straight away; the values stay as typed while the server catches up.
+    clean(ids);
+    pinSet({ boysLimit: num(b), girlsLimit: num(g), totalLimit: num(t), g11Lfigp: num(gl), g11Other: num(go11), photo: ph !== '0', photoMode: ph === '0' ? 'off' : ph === 'opt' ? 'optional' : 'required', ticket: tk === 'words' ? 'words' : 'qr' });
+    renderEventHeader(); setTicketMode(); setStats(cur.stats);
+    $('limMsg').textContent = 'Saved. Boys: ' + (b || 'no limit') + ', Girls: ' + (g || 'no limit') + ', Total: ' + (t || 'no limit') + ', G11 LFIGP: ' + (gl || 'no limit') + ', G11 other: ' + (go11 || 'no limit') + '.';
+    var undo = function (msg) { unpin(keys); if (cur && cur.id === id) { Object.assign(cur, before); ids.forEach(function (x) { dirty[x] = true; }); $('limMsg').textContent = msg; } };
+    api('updateEvent', { event: id, boysLimit: b, girlsLimit: g, totalLimit: t, g11Lfigp: gl, g11Other: go11, photo: ph, ticket: tk }).then(function (r) {
+      if (!r.ok) undo(r.error || 'Could not save. Tap Save limits again.');
+    }).catch(function () { undo('No connection. Not saved: tap Save limits again.'); });
   };
   var thumbAt = {};
   function loadGuests() {
@@ -1124,7 +1165,7 @@
         var j = justIn[g.id]; if (j && !g.checkedIn && Date.now() - j.at < 120000) { g.checkedIn = true; g.time = j.time; g.by = cfg.me; }
         if (justPaid[g.id] && !g.paid && Date.now() - justPaid[g.id] < 120000) g.paid = true;
       });
-      Object.assign(cur, r.event); guests = r.guests; gAt[id] = Date.now(); saveGuests(id, guests); paintReady(); setStats(r.stats);
+      applyEvent(r.event); guests = r.guests; gAt[id] = Date.now(); saveGuests(id, guests); paintReady(); setStats(r.stats);
       if (view === 'vEvent') { renderEventHeader(); renderGuests(); renderSchools(); }
     }).catch(function () { pending = Math.max(0, pending - 1); });
   }
@@ -1191,22 +1232,54 @@
   Array.prototype.forEach.call($('seg').children, function (b) {
     b.onclick = function () {
       var s = b.getAttribute('data-s'), prev = cur.status;
-      cur.status = s; renderEventHeader();
-      api('updateEvent', { event: cur.id, status: s }).then(function (r) { if (!r.ok) { cur.status = prev; renderEventHeader(); } })
-        .catch(function () { cur.status = prev; renderEventHeader(); });
+      pinSet({ status: s }); renderEventHeader(); renderEvents();
+      api('updateEvent', { event: cur.id, status: s }).then(function (r) { if (!r.ok) { unpin(['status']); cur.status = prev; renderEventHeader(); } })
+        .catch(function () { unpin(['status']); cur.status = prev; renderEventHeader(); });
     };
   });
   $('scanBtn').onclick = function () { hideVerdict(); go('vScan'); prefetchPhotos(); };
   // The scanner keeps every guest's big photo on the phone, so the face shows instantly at the door.
-  var bigPhotos = {}, photoLast = {}, photoAt = {};
+  // Full-size face photos are fetched in the background as soon as an event is opened and kept on this phone,
+  // so a guest's profile and the door screen show the sharp photo at once (no blurry small picture first), also offline.
+  var bigPhotos = {}, photoLast = {}, photoAt = {}, photoDb = null, photoLoaded = {};
   function bp(id) { return cur ? bigPhotos[cur.id + ':' + id] : ''; }
+  function pdb() {
+    if (photoDb) return photoDb;
+    photoDb = new Promise(function (ok) {
+      try { var q = indexedDB.open('bouncer-photos', 1);
+        q.onupgradeneeded = function () { q.result.createObjectStore('p'); };
+        q.onsuccess = function () { ok(q.result); }; q.onerror = function () { ok(null); };
+      } catch (e) { ok(null); }
+    });
+    return photoDb;
+  }
+  function keepPhotos(map) { pdb().then(function (db) { if (!db) return; try { var st = db.transaction('p', 'readwrite').objectStore('p'); for (var k in map) st.put(map[k], k); } catch (e) {} }); }
+  function loadKeptPhotos(evId) {
+    if (photoLoaded[evId]) return Promise.resolve();
+    return pdb().then(function (db) {
+      photoLoaded[evId] = true;
+      if (!db) return;
+      return new Promise(function (ok) {
+        try { var n = 0, st = db.transaction('p').objectStore('p'), rq = st.openCursor(IDBKeyRange.bound(evId + ':', evId + ':\uffff'));
+          rq.onsuccess = function () { var c = rq.result; if (c) { if (!bigPhotos[c.key]) bigPhotos[c.key] = c.value; n++; c.continue(); } else { if (n) photoLast[evId] = Math.max(photoLast[evId] || 0, Number(localStorage.getItem('bq_pl_' + evId)) || 0); ok(); } };
+          rq.onerror = function () { ok(); };
+        } catch (e) { ok(); }
+      });
+    });
+  }
   function prefetchPhotos() {
     if (!cur || Date.now() - (photoAt[cur.id] || 0) < 5000) return;
     var id = cur.id; photoAt[id] = Date.now();
-    api('photos', { event: id, from: photoLast[id] || 0 }).then(function (r) {
+    loadKeptPhotos(id).then(function () {
+      return api('photos', { event: id, from: photoLast[id] || 0 });
+    }).then(function (r) {
       if (!r || !r.ok) return;
-      for (var k in r.photos) bigPhotos[id + ':' + k] = r.photos[k];
-      photoLast[id] = r.last;
+      var fresh = {};
+      for (var k in r.photos) { bigPhotos[id + ':' + k] = r.photos[k]; fresh[id + ':' + k] = r.photos[k]; }
+      photoLast[id] = r.last; try { localStorage.setItem('bq_pl_' + id, String(r.last)); } catch (e) {}
+      keepPhotos(fresh);
+      // A profile that is open right now gets its sharp photo the moment it arrives.
+      if (gmCur && bp(gmCur) && !$('gModal').classList.contains('hidden')) { $('gmPhoto').src = bp(gmCur); $('gmPhoto').style.visibility = 'visible'; }
     }).catch(function () {});
   }
   $('delBtn').onclick = function () { $('delConfirm').classList.remove('hidden'); $('delBtn').classList.add('hidden'); $('delMsg').textContent = ''; };
@@ -1616,15 +1689,19 @@
     var g = guests.find(function (x) { return x.id === id; });
     if (!g) return;
     $('gmName').textContent = g.name;
-    $('gmPhoto').src = g.thumb || ''; $('gmPhoto').style.visibility = g.thumb ? 'visible' : 'hidden';
+    var sharp = bp(id);
+    $('gmPhoto').src = sharp || g.thumb || ''; $('gmPhoto').style.visibility = sharp || g.thumb ? 'visible' : 'hidden';
     gmRows(g);
     $('gModal').classList.remove('hidden');
     gmCur = id; $('gmMsg').textContent = ''; $('gmInMsg').textContent = '';
     $('gmLetIn').classList.toggle('hidden', !!(g.checkedIn || g.removed)); $('gmLetIn').textContent = 'Let in without code'; $('gmLetIn').disabled = false; $('gmLetIn').classList.remove('armed');
     Array.prototype.forEach.call($('gmRemove').querySelectorAll('button'), function (b) { b.classList.remove('armed'); b.disabled = false; });
-    api('guestPhoto', { event: cur.id, ticket: id }).then(function (r) {
-      if (r.ok && r.photo && !$('gModal').classList.contains('hidden')) { $('gmPhoto').src = r.photo; $('gmPhoto').style.visibility = 'visible'; }
-    }).catch(function () {});
+    // Already on this phone: nothing to wait for. Otherwise fetch just this one (people with no photo have none to fetch).
+    if (!sharp && g.thumb) { var evId = cur.id; api('guestPhoto', { event: evId, ticket: id }).then(function (r) {
+      if (!r.ok || !r.photo) return;
+      bigPhotos[evId + ':' + id] = r.photo; var one = {}; one[evId + ':' + id] = r.photo; keepPhotos(one);
+      if (gmCur === id && !$('gModal').classList.contains('hidden')) { $('gmPhoto').src = r.photo; $('gmPhoto').style.visibility = 'visible'; }
+    }).catch(function () {}); }
   }
   $('gmClose').onclick = function () { $('gModal').classList.add('hidden'); };
   // Remove someone from the app. First tap arms the button, second tap does it.

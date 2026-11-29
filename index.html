@@ -294,7 +294,7 @@
           <input id="photo" type="file" accept="image/*" capture="user" hidden>
           <input id="photoLib" type="file" accept="image/*" hidden>
           <div class="hint" id="phHint">Required. It's shown at the door so we know it's really you: face clearly visible, no filters or sunglasses.</div>
-          <div class="hint rule" id="phRule">No face, the ceiling, a black or a blurry photo: 1 warning. The second time, this phone, your name, email and number are blocked.</div>
+          <div class="hint rule" id="phRule">A black photo, a blank photo or a photo with no face in it: 1 warning. The second time, this phone, your name, email and number are blocked.</div>
         </div>
         <button id="btn" type="submit">Get my ticket</button>
         <div class="err" id="err" role="alert"></div>
@@ -558,7 +558,7 @@
     if (r.state !== 'valid') { r.code = EVENT_ID.toUpperCase() + '|' + r.id; r.state = 'valid'; }
     setTimeout(function () { if (note) { $('mailHint').textContent = note; $('tTag').textContent = note.split('.')[0]; $('saveBtn').classList.add('hidden'); } }, 0);
     fill('evName', r.event); document.querySelector('#vTicket .evMeta').textContent = r.date || ''; document.title = r.event;
-    if (r.join && /^https:\/\/andyplayz24\.github\.io\//.test(r.join)) { $('joinBtn').href = r.join; $('joinBtn').classList.remove('hidden'); } else $('joinBtn').classList.add('hidden');
+    setJoin(r.join, r.joinOpen, r.joinOff);
     $('tName').textContent = r.name; $('tGrade').textContent = r.grade; setSchool(r.school);
     ticket = r.state === 'valid' ? { name: r.name, grade: r.grade, school: r.school || '', id: r.id, code: r.code, words: r.words || '', event: r.event, date: r.date || '' } : null;
     $('saveBtn').classList.toggle('hidden', r.state !== 'valid');
@@ -584,6 +584,12 @@
         r.state === 'over' ? 'This event is over. This ticket no longer exists.' : (r.msg || 'This ticket was cancelled.');
     }
     show('vTicket');
+  }
+  // The WhatsApp group button is always on the ticket. Before the organisers open the group it says so.
+  function setJoin(link, open, off) {
+    var jb = $('joinBtn');
+    if (link && /^https:\/\/andyplayz24\.github\.io\//.test(link)) { jb.href = link; jb.textContent = off ? 'WhatsApp group (closed for now)' : open === false ? 'WhatsApp group (opens soon)' : 'Join the WhatsApp group'; jb.classList.remove('hidden'); }
+    else jb.classList.add('hidden');
   }
   function checkTicket(id) {
     return call({ action: 'ticket', event: EVENT_ID, t: id }).then(function (r) {
@@ -630,7 +636,7 @@
       SHOW_PHOTO = PHOTO_MODE !== 'off'; NEED_PHOTO = PHOTO_MODE === 'required';
       $('photoField').classList.toggle('hidden', !SHOW_PHOTO);
       $('photoField').querySelector('label').textContent = NEED_PHOTO ? 'Photo of your face' : 'Photo of your face (recommended)';
-      $('phHint').textContent = NEED_PHOTO ? 'Required. It\'s shown at the door so we know it\'s really you: face clearly visible, no filters or sunglasses.'
+      $('phHint').textContent = NEED_PHOTO ? 'Required. It\'s shown at the door so we know it\'s really you. Any photo that shows your face works.'
         : 'Optional, but recommended: with a photo we recognise you straight away and you get in faster. Without one, expect a few questions at the door.';
       $('phRule').classList.toggle('hidden', !NEED_PHOTO);
       fill('evName', ev.name);
@@ -712,35 +718,43 @@
     if (!ssdReady) { ssdReady = faceapi.nets.ssdMobilenetv1.loadFromUri(FACE_MODEL); ssdReady.catch(function () { ssdReady = null; }); }
     return ssdReady;
   }
+  // How much of the middle of the photo is skin-coloured (works for every skin tone). Used when the face finder is unsure:
+  // side-on faces, odd angles, hats and glasses are hard for it, and those photos must not be refused.
+  function skinShare(img) {
+    var N = 64, c = document.createElement('canvas'); c.width = N; c.height = N;
+    var S = Math.min(img.width, img.height), x = c.getContext('2d');
+    x.drawImage(img, (img.width - S) / 2, Math.max(0, (img.height - S) / 2.5), S, S, 0, 0, N, N);
+    var d = x.getImageData(0, 0, N, N).data, hit = 0, n = 0;
+    for (var yy = 6; yy < N - 6; yy++) for (var xx = 6; xx < N - 6; xx++) {
+      var i = (yy * N + xx) * 4, r = d[i], g = d[i + 1], b = d[i + 2];
+      var cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b, cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+      if (cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173) hit++;
+      n++;
+    }
+    return hit / n;
+  }
+  // Lenient on purpose: any photo with a person in it is accepted (side-on, far away, a bit blurry, with glasses or a cap).
+  // Only three things are refused: a black photo, a blank one-colour photo, and a photo with no face and no skin in it at all.
+  // '' = fine, 'dark' / 'blank' / 'noface' = refused, 'skip' = the face finder couldn't load (accepted).
   function faceCheck(img) {
     var st = lightStats(img);
-    // Pitch black or one flat colour: no need to look for a face. A dim but real selfie still gets checked for a face.
     if (st.mean < 7) return Promise.resolve('dark');
     if (st.sd < 3) return Promise.resolve('blank');
-    var sharp = sharpness(img);
-    if (sharp < 40) return Promise.resolve('blurry');
-    var none = st.mean < 22 ? 'dark' : (st.sd < 6 ? 'blank' : (sharp < 120 ? 'blurry' : 'noface'));
-    var found = false;
-    function judge(dets, area) {
-      if (!dets || !dets.length) return false;
-      found = true;
-      return dets.some(function (d) { return d.box.width * d.box.height > area * 0.012; });
-    }
-    function tiny(c) { return faceapi.detectAllFaces(c, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.3 })); }
+    var none = st.mean < 14 ? 'dark' : (st.sd < 5 ? 'blank' : 'noface');
+    function any(dets) { return !!(dets && dets.length); }
+    function unsure() { return skinShare(img) >= 0.08 ? '' : none; }
+    function tiny(c) { return faceapi.detectAllFaces(c, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.15 })); }
     return loadFace().then(function () {
       var a = sq(img, 'crop');
       return tiny(a).then(function (d) {
-        if (judge(d, 416 * 416)) return '';
+        if (any(d)) return '';
         var b = sq(img, 'whole');
         return tiny(b).then(function (d2) {
-          if (judge(d2, 416 * 416 * 0.64)) return '';
-          // Last try with the stronger (bigger, slower) detector, only for photos the quick one wasn't sure about.
+          if (any(d2)) return '';
+          // Last try with the stronger (bigger, slower) detector, which is better at side-on faces.
           return loadSsd().then(function () {
-            return faceapi.detectAllFaces(b, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.3 }));
-          }).then(function (d3) {
-            if (judge(d3, 416 * 416 * 0.64)) return '';
-            return found ? 'small' : none;
-          }, function () { return found ? 'small' : 'skip'; });
+            return faceapi.detectAllFaces(b, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.15 }));
+          }).then(function (d3) { return any(d3) ? '' : unsure(); }, function () { return unsure() === '' ? '' : 'skip'; });
         });
       });
     }, function () { return 'skip'; }).catch(function () { return 'skip'; });
@@ -898,6 +912,7 @@
         new QRCode($('qr'), { text: res.code, width: 440, height: 440, colorDark: '#000000', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
       }
       $('qr').setAttribute('data-code', res.code);
+      setJoin(res.join, res.joinOpen, res.joinOff);
       show('vTicket'); watchTicket(res.id);
       // The ticket is on screen already. The email is asked for separately, so nobody waits for it.
       if (res.mail === 'later') call({ action: 'mailTicket', event: EVENT_ID, t: res.id, device: DEVICE }, true).then(function (m) {
