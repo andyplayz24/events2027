@@ -710,7 +710,7 @@
         <button type="button" class="danger" data-how="full">Remove: too full<br><small>emails them</small></button>
         <button type="button" class="danger" data-how="kick">Kick for this event</button>
         <button type="button" class="danger" data-how="ban">Ban forever</button>
-        <button type="button" data-how="">Restore</button>
+        <button type="button" data-how="">Restore<br><small>emails them</small></button>
       </div>
       <div class="msg" id="gmMsg" style="margin-bottom:10px"></div>
     </div>
@@ -1733,7 +1733,7 @@
         var how = b.getAttribute('data-how');
         $('gmMsg').textContent = how === 'full' ? 'Tap again: their ticket is cancelled and they get an email saying the event got too full.' :
           how === 'kick' ? 'Tap again: their QR stops working for this event (no email).' :
-          how === 'ban' ? 'Tap again: their QR stops working and they can never sign up again.' : 'Tap again to put them back on the list.';
+          how === 'ban' ? 'Tap again: their QR stops working and they can never sign up again.' : 'Tap again to put them back on the list. They get an email saying a spot opened up.';
         return;
       }
       var how2 = b.getAttribute('data-how'), id = gmCur;
@@ -1744,7 +1744,11 @@
         var g = guests.find(function (x) { return x.id === id; });
         if (g) { g.removed = r.removed || ''; g.reason = g.removed === 'ban' ? 'Banned by an admin' : g.removed === 'full' ? 'Ticket cancelled because the event got too full' : g.removed === 'kick' ? 'Kicked from this event by an admin' : ''; }
         setStats(r.stats); renderGuests(); renderSchools();
-        $('gmMsg').textContent = how2 === 'full' ? 'Done. Their ticket is cancelled and they were emailed.' : how2 === 'kick' ? 'Done. Kicked for this event.' : how2 === 'ban' ? 'Done. Banned and added to the Blocked tab.' : 'Done. They are back on the list.';
+        $('gmMsg').textContent = how2 === 'full' ? 'Done. Their ticket is cancelled and they were emailed.' : how2 === 'kick' ? 'Done. Kicked for this event.' : how2 === 'ban' ? 'Done. Banned and added to the Blocked tab.'
+          : r.emailed === 'yes' ? 'Done. They are back on the list and were emailed that a spot opened up.'
+          : r.emailed === 'limit' ? 'Done. They are back on the list. The email could not be sent (today\'s email limit is used up), so tell them yourself.'
+          : r.emailed === 'none' ? 'Done. They are back on the list. No email address on file, so tell them yourself.'
+          : 'Done. They are back on the list.';
         openGuestInfo(id);
       }).catch(function () { b.disabled = false; $('gmMsg').textContent = 'No connection. Try again.'; });
     };
