@@ -296,7 +296,7 @@
           <input id="photo" type="file" accept="image/*" capture="user" hidden>
           <input id="photoLib" type="file" accept="image/*" hidden>
           <div class="hint" id="phHint">Required. It's shown at the door so we know it's really you: face clearly visible, no filters or sunglasses.</div>
-          <div class="hint rule" id="phRule">A black photo, a blank photo or a photo with no face in it: 1 warning. The second time, this phone, your name, email and number are blocked.</div>
+          <div class="hint rule" id="phRule">Use a clear photo that shows your face. Staff compare it with you at the door.</div>
         </div>
         <div id="tsBox"></div>
         <button id="btn" type="submit">Get my ticket</button>
@@ -687,7 +687,7 @@
     if (!EVENT_ID) { show('vInvalid'); return; }
     // Speed: the form shows straight away (they can start typing); the event name/status fill in a second later.
     if (store.get(FB)) { $('closedMsg').textContent = FULL_TXT; show('vClosed'); }
-    else { show('vForm'); setTimeout(function () { loadFace().catch(function () {}); }, 300); }
+    else { show('vForm'); }
     Promise.all([hello, deviceCheck]).then(function (all) {
       var r = all[0];
       if (blocked) return;
@@ -851,7 +851,8 @@
     $('phLabel').textContent = 'Checking your photo…';
     var url = URL.createObjectURL(f), img = new Image();
     img.onload = function () {
-      faceCheck(img).then(function (problem) {
+      // The photo is no longer judged: any photo is accepted. The page still asks for a clear one, and staff see it at the door.
+      Promise.resolve('').then(function (problem) {
         URL.revokeObjectURL(url);
         if (checking !== mine) { done(); return; }   // they already picked a newer photo
         setTimeout(finish, 0);
