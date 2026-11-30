@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://cdn.jsdelivr.net https://tickets.events-2027.workers.dev; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://cdn.jsdelivr.net https://tickets.events-2027.workers.dev; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <script>/* Can't be shown inside another site's frame (stops click-jacking). */ if (window.top !== window.self) { try { window.top.location.replace(window.location.href); } catch (e) { document.documentElement.style.display = 'none'; } }</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -298,6 +298,7 @@
           <div class="hint" id="phHint">Required. It's shown at the door so we know it's really you: face clearly visible, no filters or sunglasses.</div>
           <div class="hint rule" id="phRule">A black photo, a blank photo or a photo with no face in it: 1 warning. The second time, this phone, your name, email and number are blocked.</div>
         </div>
+        <div id="tsBox"></div>
         <button id="btn" type="submit">Get my ticket</button>
         <div class="err" id="err" role="alert"></div>
       </form>
@@ -439,7 +440,7 @@
   // FAST is the quick front door (it answers a normal sign-up in under a second and passes everything else on to the Google server).
   // If it cannot be reached from this network, the page talks to the Google server directly, exactly as before.
   var FAST = 'https://tickets.events-2027.workers.dev/';
-  var fastOff = 0;
+  var fastOff = 0, fastBusy = 0;
   function post(url, p, keep, ms) {
     var opt = { method: 'POST', body: JSON.stringify(p), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, credentials: 'omit', redirect: 'follow', keepalive: !!keep };
     var timer = null;
@@ -447,13 +448,55 @@
     return fetch(url, opt).then(function (r) { if (timer) clearTimeout(timer); if (url !== API && !r.ok) throw new Error('fast door ' + r.status); return r.json(); },
       function (e) { if (timer) clearTimeout(timer); throw e; });
   }
+  // The "are you a person" check (Cloudflare Turnstile). It loads in the background and stays invisible unless Cloudflare wants a tap.
+  // Each sign-up carries a one-time token; the fast door asks Cloudflare whether a real browser made it. Scripts cannot make one.
+  var TS_KEY = '0x4AAAAAAGZ2M7nAV668AM2j', tsId = null, tsTok = '', tsWait = [], tsStarted = false;
+  function tsReset() { try { if (tsId !== null) window.turnstile.reset(tsId); } catch (e) {} }
+  function tsLoad() {
+    if (tsStarted) return; tsStarted = true;
+    window.__tsReady = function () {
+      try {
+        tsId = window.turnstile.render('#tsBox', { sitekey: TS_KEY, appearance: 'interaction-only',
+          callback: function (t) { tsTok = t; var w = tsWait; tsWait = []; w.forEach(function (f) { f(); }); },
+          'expired-callback': function () { tsTok = ''; tsReset(); }, 'error-callback': function () { tsTok = ''; return true; } });
+      } catch (e) {}
+    };
+    try { var sc = document.createElement('script'); sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?onload=__tsReady&render=explicit'; sc.async = true; document.head.appendChild(sc); } catch (e) {}
+  }
+  // The token that is ready right now ('' if none). A token works once, so the next one is fetched straight away.
+  function tsGrab() { var t = tsTok; if (t) { tsTok = ''; setTimeout(tsReset, 0); } return t; }
+  // Waits up to `ms` for a token.
+  function tsToken(ms) {
+    return new Promise(function (ok) {
+      var t = tsGrab(); if (t) return ok(t);
+      var done = false; tsLoad();
+      tsWait.push(function () { if (!done) { done = true; ok(tsGrab()); } });
+      setTimeout(function () { if (!done) { done = true; ok(''); } }, ms);
+    });
+  }
   function call(p, keep) {
+    if (p.action !== 'signup') return call0(p, keep);
+    p.ts = tsGrab();
+    return call0(p, keep).then(function (res) {
+      // The door wants a token and this one was missing or used: wait for a fresh one and ask once more.
+      if (res && !res.ok && res.human) return tsToken(20000).then(function (t) { if (!t) return res; p.ts = t; return call0(p, keep); });
+      return res;
+    });
+  }
+  function direct(p, keep) { return post(API, p, keep); }
+  function call0(p, keep) {
     if (FAST && Date.now() > fastOff) {
       // The first question the page asks ("hello") also shows whether the fast door works here: it gets 9 seconds, then the page stops using it.
-      return post(FAST, p, keep, p.action === 'hello' ? 9000 : 0).catch(function () { fastOff = Date.now() + 600000; return post(API, p, keep); });
+      return post(FAST, p, keep, p.action === 'hello' ? 9000 : 0).then(function (res) {
+        // "Busy" twice in a row from the fast door (for example its database cannot answer): this page goes to the Google server directly for 10 minutes.
+        if (res && !res.ok && res.busy) { fastBusy++; if (fastBusy >= 2) { fastBusy = 0; fastOff = Date.now() + 600000; return direct(p, keep); } }
+        else fastBusy = 0;
+        return res;
+      }, function () { fastOff = Date.now() + 600000; return direct(p, keep); });
     }
-    return post(API, p, keep);
+    return direct(p, keep);
   }
+  setTimeout(tsLoad, 1200);
   // Lots of people at the same moment: when the server says it is busy (or doesn't answer properly), the page waits a
   // little and tries again by itself. Signing up twice with the same details just gives the same ticket back.
   function callR(p, tries, onWait, n) {

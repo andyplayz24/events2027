@@ -503,6 +503,7 @@
       <div class="field"><label for="nDate">Date</label><input id="nDate" type="date"></div>
       <div class="field"><label for="nLoc">Location (optional)</label><input id="nLoc" placeholder="School gym"></div>
       <div class="field"><label for="nPrice">Ticket price (optional)</label><input id="nPrice" placeholder="50 AED"></div>
+      <div class="field"><label for="nCustom">Custom price (optional)</label><input id="nCustom" placeholder="30 AED" maxlength="30"><div class="muted" style="font-size:13px;margin-top:4px">A cheaper price for the people you mark YES under Custom Price in the Sheet. Guests never see it.</div></div>
       <div class="field"><label>Spots (leave blank for no limit)</label>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
           <input id="nBoys" type="number" inputmode="numeric" min="0" placeholder="Boys, e.g. 50">
@@ -561,6 +562,12 @@
         <button class="btn btn-small" id="ePriceBtn" type="button">Save price</button>
       </div>
       <div class="msg" id="ePriceMsg" style="margin-top:6px">Shown to staff only. The Sheet's Price Paid column follows it.</div>
+      <label class="lim" for="eCustom" style="display:block;margin-top:14px">Custom price</label>
+      <div style="display:flex;gap:8px;margin-top:4px">
+        <input id="eCustom" placeholder="100" maxlength="30" autocomplete="off" style="flex:1;min-width:0">
+        <button class="btn btn-small" id="eCustomBtn" type="button">Save custom price</button>
+      </div>
+      <div class="msg" id="eCustomMsg" style="margin-top:6px">For guests marked YES under Custom Price in the Sheet. Everyone else pays the entry price.</div>
     </div>
     <div class="group admin-only">
     <details class="fold admin-only" id="limFold">
@@ -988,12 +995,12 @@
     go('vEvent');
   }
 
-  $('newEvBtn').onclick = function () { ['nName', 'nDate', 'nLoc', 'nPrice', 'nBoys', 'nGirls', 'nTotal', 'nG11L', 'nG11O'].forEach(function (i) { $(i).value = ''; }); $('nPhoto').value = '1'; $('nTicket').value = 'qr'; go('vNew'); setTimeout(function () { $('nName').focus(); }, 50); };
+  $('newEvBtn').onclick = function () { ['nName', 'nDate', 'nLoc', 'nPrice', 'nCustom', 'nBoys', 'nGirls', 'nTotal', 'nG11L', 'nG11O'].forEach(function (i) { $(i).value = ''; }); $('nPhoto').value = '1'; $('nTicket').value = 'qr'; go('vNew'); setTimeout(function () { $('nName').focus(); }, 50); };
   $('createBtn').onclick = function () {
     var name = $('nName').value.trim();
     if (!name) { $('newMsg').textContent = 'Give the event a name first.'; return; }
     $('createBtn').disabled = true; $('newMsg').textContent = 'Creating…';
-    api('createEvent', { name: name, date: $('nDate').value, location: $('nLoc').value.trim(), price: $('nPrice').value.trim(), status: $('nStatus').value, boysLimit: $('nBoys').value.trim(), girlsLimit: $('nGirls').value.trim(), totalLimit: $('nTotal').value.trim(), g11Lfigp: $('nG11L').value.trim(), g11Other: $('nG11O').value.trim(), photo: $('nPhoto').value, ticket: $('nTicket').value })
+    api('createEvent', { name: name, date: $('nDate').value, location: $('nLoc').value.trim(), price: $('nPrice').value.trim(), customPrice: $('nCustom').value.trim(), status: $('nStatus').value, boysLimit: $('nBoys').value.trim(), girlsLimit: $('nGirls').value.trim(), totalLimit: $('nTotal').value.trim(), g11Lfigp: $('nG11L').value.trim(), g11Other: $('nG11O').value.trim(), photo: $('nPhoto').value, ticket: $('nTicket').value })
       .then(function (r) {
         $('createBtn').disabled = false;
         if (!r.ok) { $('newMsg').textContent = r.error; return; }
@@ -1034,7 +1041,7 @@
   //  - dirty: a field you are typing in (or changed and have not saved yet) is left alone when the page refreshes;
   //  - pin: a value you just saved stays as you set it, even if an older answer from the server arrives a moment later.
   var dirty = {}, pin = {};
-  var EDIT_IDS = ['lBoys', 'lGirls', 'lTotal', 'lG11L', 'lG11O', 'lPhoto', 'lTicket', 'ePrice', 'gLink'];
+  var EDIT_IDS = ['lBoys', 'lGirls', 'lTotal', 'lG11L', 'lG11O', 'lPhoto', 'lTicket', 'ePrice', 'eCustom', 'gLink'];
   EDIT_IDS.forEach(function (id) { ['input', 'change'].forEach(function (evn) { $(id).addEventListener(evn, function () { dirty[id] = true; }); }); });
   function clean(ids) { ids.forEach(function (id) { delete dirty[id]; }); }
   function pinSet(o) { Object.keys(o).forEach(function (k) { pin[k] = { v: o[k], until: Date.now() + 30000 }; if (cur) cur[k] = o[k]; }); if (cur) events.forEach(function (e) { if (e.id === cur.id) Object.keys(o).forEach(function (k) { e[k] = o[k]; }); }); }
@@ -1068,6 +1075,7 @@
     $('ePill').className = 'pill ' + cur.status; $('ePill').textContent = cur.status;
     $('eSub').textContent = [fmtDay(cur.date), cur.location, cur.price].filter(Boolean).join(', ');
     setF('ePrice', cur.price || '');
+    setF('eCustom', cur.customPrice || '');
     Array.prototype.forEach.call($('seg').children, function (b) { b.classList.toggle('on', b.getAttribute('data-s') === cur.status); });
     $('segHint').textContent = HINTS[cur.status] || '';
     setF('lBoys', cur.boysLimit === undefined ? '' : cur.boysLimit); setF('lGirls', cur.girlsLimit === undefined ? '' : cur.girlsLimit); setF('lTotal', cur.totalLimit === undefined ? '' : cur.totalLimit);
@@ -1135,6 +1143,15 @@
     }).catch(function () { $('reopenBtn').disabled = false; $('limMsg').textContent = 'No connection. Try again.'; });
   };
   // Admins can see and change the entry price here. The Sheet reads the same price, so nothing else has to be edited.
+  $('eCustomBtn').onclick = function () {
+    if (!cur) return;
+    var id = cur.id, v = $('eCustom').value.trim(), before = cur.customPrice;
+    clean(['eCustom']); pinSet({ customPrice: v });
+    $('eCustomMsg').textContent = v ? 'Saved. The custom price is now ' + v + '.' : 'Saved. No custom price is set.';
+    api('updateEvent', { event: id, customPrice: v }).then(function (r) {
+      if (!r.ok) { unpin(['customPrice']); if (cur && cur.id === id) { cur.customPrice = before; setF('eCustom', before || ''); $('eCustomMsg').textContent = r.error || 'Could not save.'; } }
+    }).catch(function () { unpin(['customPrice']); if (cur && cur.id === id) { cur.customPrice = before; dirty.eCustom = true; $('eCustomMsg').textContent = 'No connection. Not saved: tap Save custom price again.'; } });
+  };
   $('ePriceBtn').onclick = function () {
     if (!cur) return;
     var id = cur.id, v = $('ePrice').value.trim(), before = cur.price;
@@ -1491,7 +1508,7 @@
   // and Google double-checks in the background. If Google ever disagrees, the screen corrects itself loudly.
   var gAt = {}, justIn = {}, justPaid = {};
   function eligibleG(g) { return !g.removed && !g.suspicious && [11, 12].indexOf(Number(g.grade)) >= 0; }
-  function asR(g) { return { id: g.id, name: g.name, grade: g.grade, school: g.school, paid: g.paid, check: g.check, removed: g.removed, suspicious: g.suspicious, reason: g.reason || '', eligible: eligibleG(g), alreadyCheckedIn: !!g.checkedIn, time: g.time, by: g.by }; }
+  function asR(g) { return { id: g.id, name: g.name, grade: g.grade, school: g.school, paid: g.paid, due: g.due, custom: g.custom, check: g.check, removed: g.removed, suspicious: g.suspicious, reason: g.reason || '', eligible: eligibleG(g), alreadyCheckedIn: !!g.checkedIn, time: g.time, by: g.by }; }
   function hhmm() { var d = new Date(); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   function preview(code) {
     busy = true; lastScan = null; scanPhoto = ''; pendingCode = code = String(code).trim(); pendingGuest = null; showConfirm(false); clearTimeout(autoNext);
@@ -1525,7 +1542,7 @@
         // (they signed up a moment ago) and the screen still shows that scan, correct it.
         if (timedOut && good && pendingCode === code && !$('verdict').classList.contains('hidden') && !$('verdict').classList.contains('ok') && !$('verdict').classList.contains('check')) {
           if (r.photo) bigPhotos[cur.id + ':' + r.id] = r.photo;
-          askConfirm(code, { id: r.id, name: r.name, grade: r.grade, school: r.school, paid: r.paid, check: r.check, thumb: '' });
+          askConfirm(code, { id: r.id, name: r.name, grade: r.grade, school: r.school, paid: r.paid, due: r.due, custom: r.custom, check: r.check, thumb: '' });
         }
         return;
       }
@@ -1533,7 +1550,7 @@
       if (pendingCode !== code) return;
       if (good) {
         if (r.photo) bigPhotos[cur.id + ':' + r.id] = r.photo;
-        return askConfirm(code, { id: r.id, name: r.name, grade: r.grade, school: r.school, paid: r.paid, check: r.check, thumb: '' });
+        return askConfirm(code, { id: r.id, name: r.name, grade: r.grade, school: r.school, paid: r.paid, due: r.due, custom: r.custom, check: r.check, thumb: '' });
       }
       if (!r || !r.ok) return offlineScan(code);   // busy server: use the saved list
       // The server has answered: show it straight away (no second wait), and write the refusal in the scan log in the background.
@@ -1562,7 +1579,7 @@
       var ji = lg && justIn[lg.id], mine = !!(ji && Date.now() - ji.at < 120000);
       if (lg) {
         if (r.alreadyCheckedIn || !mine) { lg.checkedIn = !!r.alreadyCheckedIn; lg.time = r.time; lg.by = r.by; }
-        lg.removed = r.removed || ''; lg.suspicious = !!r.suspicious; if (r.reason !== undefined) lg.reason = r.reason;
+        lg.removed = r.removed || ''; lg.suspicious = !!r.suspicious; if (r.reason !== undefined) lg.reason = r.reason; if (r.due !== undefined) { lg.due = r.due; lg.custom = !!r.custom; }
         if (r.paid || !(justPaid[lg.id] && Date.now() - justPaid[lg.id] < 120000)) lg.paid = r.paid;
       }
       if (shown === 'confirm' && !okNow && $('verdict').classList.contains('check')) {
@@ -1575,7 +1592,7 @@
       if (shown !== 'confirm' && okNow && !$('verdict').classList.contains('hidden') && !$('verdict').classList.contains('check') && !$('verdict').classList.contains('ok')) {
         // They just signed up, or were let back on the list: show them for checking.
         if (r.photo) bigPhotos[cur.id + ':' + r.id] = r.photo;
-        askConfirm(code, { id: r.id, name: r.name, grade: r.grade, school: r.school, paid: r.paid, check: r.check, thumb: (lg && lg.thumb) || '' });
+        askConfirm(code, { id: r.id, name: r.name, grade: r.grade, school: r.school, paid: r.paid, due: r.due, custom: r.custom, check: r.check, thumb: (lg && lg.thumb) || '' });
         if (!bp(r.id)) verify(code, 'confirm');
       }
     }).catch(function () {
@@ -1589,7 +1606,7 @@
     if (g.check === true) g = Object.assign({}, g, { check: 'email may be fake' });
     pendingCode = code; pendingGuest = g; lastScan = null;
     scanPhoto = bp(g.id) || g.thumb || '';
-    var what = 'Grade ' + g.grade + (g.school ? ', ' + g.school : '') + ', ' + (g.paid ? 'paid' : 'not paid');
+    var what = 'Grade ' + g.grade + (g.school ? ', ' + g.school : '') + ', ' + payTxt(g);
     buzz(60);
     verdict('check', 'Is this them?', g.name, what, scanPhoto ? (g.check ? 'Check their ID too: ' + g.check : 'Compare the photo with their face') : cur.photo === false ? 'No photo for this event. Ask their name' + (g.check ? ' and check their ID: ' + g.check : '') : cur.photoMode === 'optional' ? 'Looking for their photo…' : 'Loading their photo…', null);
     showConfirm(true);
@@ -1604,11 +1621,11 @@
   };
   function letIn(code, g) {
     var lg = guests.find(function (x) { return x.id === g.id; }), tm = hhmm();
-    if (!lg) { lg = { id: g.id, name: g.name, grade: g.grade, school: g.school, paid: g.paid, check: g.check, thumb: g.thumb || '' }; guests.push(lg); }
+    if (!lg) { lg = { id: g.id, name: g.name, grade: g.grade, school: g.school, paid: g.paid, due: g.due, custom: g.custom, check: g.check, thumb: g.thumb || '' }; guests.push(lg); }
     lg.checkedIn = true; lg.time = tm; lg.by = cfg.me; justIn[g.id] = { at: Date.now(), time: tm }; jset('bq_g_' + cur.id, guests); localStats();
-    lastScan = { id: g.id, name: g.name, grade: g.grade, paid: g.paid };
+    lastScan = { id: g.id, name: g.name, grade: g.grade, paid: g.paid, due: g.due, custom: g.custom };
     scanPhoto = bp(g.id) || g.thumb || '';
-    showAdmitted({ name: g.name, grade: g.grade, school: g.school, paid: g.paid, check: g.check, by: cfg.me, time: tm });
+    showAdmitted({ name: g.name, grade: g.grade, school: g.school, paid: g.paid, due: g.due, custom: g.custom, check: g.check, by: cfg.me, time: tm });
     api('scan', { event: cur.id, code: code, nophoto: 1 }).then(function (r) {
       if (r && r.stats) setStats(r.stats);
       // The server was busy and did not record it: keep it in this phone's queue and send it again until it is recorded,
@@ -1627,16 +1644,23 @@
     w.textContent = 'STOP ' + (r.name || 'that guest') + ': ' + (r.alreadyCheckedIn ? 'their ticket was already used' + (r.by ? ' (scanned by ' + r.by + ')' : '') : 'they are not allowed in') + '. Call them back.';
     w.classList.remove('hidden'); w.onclick = function () { w.classList.add('hidden'); };
   }
+  // What the door has to know about money: paid or not, which price this guest has (normal or custom), and how much to collect.
+  function payTxt(g) {
+    var kind = g.custom ? 'custom price' : 'normal price';
+    if (g.paid) return 'paid' + (g.due ? ' (' + kind + ', ' + g.due + ')' : '');
+    return g.due ? 'not paid, ' + kind + ': ' + g.due + ' to pay' : 'not paid';
+  }
+  function collectTxt(g) { return g.due ? 'Collect ' + g.due : 'Collect payment'; }
   function showAdmitted(r) {
     buzz(150);
-    var who = r.name, what = 'Grade ' + r.grade + (r.school ? ', ' + r.school : '') + ', ' + (r.paid ? 'paid' : 'not paid'), meta = 'Let in by ' + (r.by || cfg.me) + ' at ' + r.time;
+    var who = r.name, what = 'Grade ' + r.grade + (r.school ? ', ' + r.school : '') + ', ' + payTxt(r), meta = 'Let in by ' + (r.by || cfg.me) + ' at ' + r.time;
     if (r.check) { buzz([200, 100, 200]); return verdict('warn', 'Check ID first', who, what + ', ' + r.check, meta, r.paid ? true : false); }
     if (r.paid) {
       verdict('ok', 'Let them in', who, what, meta, true);
       // All good: straight back to scanning for the next person.
       clearTimeout(autoNext); autoNext = setTimeout(function () { if ($('verdict').classList.contains('ok')) $('nextBtn').onclick(); }, 1200);
     }
-    else verdict('warn', 'Collect payment', who, what, meta, false);
+    else verdict('warn', collectTxt(r), who, what, meta, false);
   }
   function showRefusal(r, late) {
     var who = r.name, pre = late ? 'STOP: ' : '';
@@ -1665,17 +1689,17 @@
     scanPhoto = (g && g.thumb) || '';
     if (!g || g.removed || g.suspicious || [11, 12].indexOf(Number(g.grade)) < 0 || g.checkedIn) note(); else enqueue('scan', { event: cur.id, code: c });
     if (!g) { buzz([200, 100, 200]); var sa = savedAt(cur.id), sd = sa ? new Date(sa) : null; return verdict('bad', 'Not on the list', 'Not in the guest list saved on this phone', sd ? 'Offline. The list was saved at ' + ('0' + sd.getHours()).slice(-2) + ':' + ('0' + sd.getMinutes()).slice(-2) + '. Anyone who signed up after that is not on it yet.' : 'Offline, and no guest list is saved on this phone yet.', '', null); }
-    var who = g.name, what = 'Grade ' + g.grade + (g.school ? ', ' + g.school : '') + ', ' + (g.paid ? 'paid' : 'not paid');
+    var who = g.name, what = 'Grade ' + g.grade + (g.school ? ', ' + g.school : '') + ', ' + payTxt(g);
     if (g.removed) { buzz([400, 120, 400, 120, 400]); return verdict('bad', g.removed === 'ban' ? 'Banned' : g.removed === 'full' || g.removed === 'cancel' ? 'Cancelled' : 'Removed', who, (g.reason || 'Taken off the list') + '. Do not let in.', 'Tell them to text Andrea, ' + g.id, null); }
     if (g.suspicious) { buzz([400, 120, 400, 120, 400]); return verdict('bad', 'Suspicious', who, (g.reason || 'Linked to someone on the Blocked list') + '. Do not let in.', 'Tell them to text Andrea, ' + g.id, null); }
     if ([11, 12].indexOf(Number(g.grade)) < 0) { buzz([200, 100, 200]); return verdict('bad', 'Bounced', who, 'Only grades 11 & 12 allowed', g.id, null); }
     if (g.checkedIn) { buzz([400, 120, 400, 120, 400]); return verdict('bad', 'Already used: fake copy', who, (WORDS_ON ? 'These words were' : 'This QR was') + ' already used. Whoever has it now is using a copied or shared ticket. Do NOT let in.', 'Used ' + g.time + (g.by ? ', scanned by ' + g.by : ''), null); }
     g.checkedIn = true; g.time = 'offline'; g.by = cfg.me; jset('bq_g_' + cur.id, guests); localStats();
-    lastScan = { id: g.id, name: g.name, grade: g.grade, paid: g.paid, offline: true };
+    lastScan = { id: g.id, name: g.name, grade: g.grade, paid: g.paid, due: g.due, custom: g.custom, offline: true };
     buzz(150);
     if (g.check) return verdict('warn', 'Check ID first', who, what + ', email may be fake', 'Saved offline. Syncs when back online.', g.paid ? true : false);
     if (g.paid) verdict('ok', 'Let them in', who, what, 'Saved offline. Syncs when back online.', true);
-    else verdict('warn', 'Collect payment', who, what, 'Saved offline. Syncs when back online.', false);
+    else verdict('warn', collectTxt(g), who, what, 'Saved offline. Syncs when back online.', false);
   }
   var scanPhoto = '';
   var autoNext = null;
@@ -1719,7 +1743,7 @@
       if (r.removed || r.suspicious || !r.eligible) { $('gmInMsg').textContent = 'Refused: ' + (r.removed ? 'taken off the list' : r.suspicious ? 'suspicious' : 'grade ' + r.grade) + '. Do not let in.'; return; }
       if (r.alreadyCheckedIn) { $('gmInMsg').textContent = 'Already used at ' + r.time + (r.by ? ' by ' + r.by : '') + '. Do not let in again.'; return; }
       g.checkedIn = true; g.time = r.time; g.by = r.by; jset('bq_g_' + cur.id, guests); setStats(r.stats); renderGuests();
-      b.classList.add('hidden'); $('gmInMsg').textContent = 'Let in' + (r.paid ? '.' : '. Not paid yet: collect payment.');
+      b.classList.add('hidden'); $('gmInMsg').textContent = 'Let in' + (r.paid ? '.' : '. Not paid yet: ' + collectTxt(r).replace(/^C/, 'c') + '.');
     }).catch(function () { b.disabled = false; $('gmInMsg').textContent = 'No connection. Try again.'; });
   };
   // Guest profile: big photo + everything they signed up with. Lets admins and scanners preview the list before the event.
@@ -1777,7 +1801,7 @@
   function gmRows(g) {
     var status = g.removed ? (g.removed === 'ban' ? 'Banned' : g.removed === 'full' ? 'Cancelled (too full)' : g.removed === 'cancel' ? 'Cancelled' : 'Removed') : (g.suspicious ? 'Suspicious' : (g.check ? 'Check ID' : 'OK'));
     var rows = [['Ticket', g.id], ['Grade', g.grade], ['School', g.school || '–'], ['Gender', g.gender || '–'], ['WhatsApp', g.phone || '–'],
-      ['Email', g.email || '–'], ['Signed up', g.signedUp || '–'], ['Paid', g.paid ? 'Yes' : 'No'],
+      ['Email', g.email || '–'], ['Signed up', g.signedUp || '–'], ['Paid', g.paid ? 'Yes' : 'No'], ['Price', (g.custom ? 'Custom' : 'Normal') + (g.due ? ', ' + g.due : '')],
       ['Checked in', g.checkedIn ? ('Yes, ' + (g.time || '') + (g.by ? ' by ' + g.by : '')) : 'Not yet'],
       ['Status', status]];
     if (status !== 'OK' && g.reason) rows.push(['Why', g.reason]);
