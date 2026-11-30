@@ -790,6 +790,8 @@
     flushing = true;
     var item = queue[0];
     api(item.action, item.params).then(function (r) {
+      // Busy server: the item stays in the queue and is sent again in a few seconds (nothing is ever dropped).
+      if (!r || (!r.ok && r.busy)) { flushing = false; paintLive(); setTimeout(flush, 4000); return; }
       queue.shift(); jset('bq_queue', queue); flushing = false; paintLive();
       // A ticket this phone let in while offline had already been used on another phone, or was removed meanwhile.
       if (item.action === 'scan' && !item.params.peek && r && r.ok && r.found && (r.alreadyCheckedIn || r.removed || r.suspicious)) clash.push(r.name || item.params.code);
@@ -1409,8 +1411,9 @@
     var found = readWords(text), set = {};
     found.forEach(function (w) { set[w] = 1; });
     var hits = guests.filter(function (g) { var ws = String(g.words || '').split(' '); return ws.length === 3 && ws.every(function (w) { return set[w]; }); });
+    // Only a full match with one guest's own 3 words counts. A half-read picture (or other words on the screen, like
+    // "School") is ignored and the camera simply keeps reading, so a real ticket is never answered with "not on the list".
     if (hits.length === 1) return { guest: hits[0] };
-    for (var i = 0; i + 2 < found.length; i++) return { words: found.slice(i, i + 3).join(' ') };   // not in the saved list yet: ask the sheet
     return null;
   }
   // The text reader (Tesseract, free and open source) loads once, the first time the scanner opens.
@@ -1493,11 +1496,8 @@
       showRefusal(asR(g));
       return verify(code, 'refused');
     }
-    if (Date.now() - (gAt[cur.id] || 0) < 20000) {
-      buzz([200, 100, 200]); verdict('bad', 'Not on the list', 'This ticket is not in this event', '', '', null);
-      return verify(code, 'missing');
-    }
-    // The saved list is old (phone was asleep or offline). No internet: decide from the saved list straight away.
+    // Not in this phone's list (they may have signed up seconds ago): never say "not on the list" before the server was asked.
+    // No internet: decide from the saved list straight away.
     if (!online || navigator.onLine === false) return offlineScan(code);
     // Internet looks up: ask Google, but never keep the door waiting more than a few seconds on a bad signal.
     verdict('wait', 'Checking…', '', '', '', null);
@@ -1509,6 +1509,7 @@
         if (r.photo) bigPhotos[cur.id + ':' + r.id] = r.photo;
         return askConfirm(code, { id: r.id, name: r.name, grade: r.grade, school: r.school, paid: r.paid, check: r.check, thumb: '' });
       }
+      if (!r || !r.ok) return offlineScan(code);   // busy server: use the saved list
       lookup(code);
     }).catch(function () { if (settled) return; settled = true; clearTimeout(slow); setLive(false); offlineScan(code); });
   }
@@ -1579,7 +1580,9 @@
     showAdmitted({ name: g.name, grade: g.grade, school: g.school, paid: g.paid, check: g.check, by: cfg.me, time: tm });
     api('scan', { event: cur.id, code: code, nophoto: 1 }).then(function (r) {
       if (r && r.stats) setStats(r.stats);
-      if (!r || !r.ok) return;
+      // The server was busy and did not record it: keep it in this phone's queue and send it again until it is recorded,
+      // so a ticket that was let in can never be used a second time.
+      if (!r || !r.ok) { enqueue('scan', { event: cur.id, code: code }); return; }
       if (r.found && r.eligible && !r.alreadyCheckedIn) { lg.time = r.time; if (lastScan && lastScan.id === r.id) lastScan = r; return; }
       // Google refused it (another phone let them in a moment ago, or they were removed). Undo and warn loudly.
       delete justIn[g.id]; lg.checkedIn = !!r.alreadyCheckedIn; lg.time = r.time; lg.by = r.by; localStats();
@@ -1646,8 +1649,9 @@
     busy = true; lastScan = null; scanPhoto = '';
     verdict('wait', confirmed ? 'Letting in…' : 'Checking…', '', '', '', null);
     api('scan', { event: cur.id, code: code, nophoto: 1 }).then(function (r) {
+      // A busy server is never shown as an error at the door: the phone decides from its own saved list instead.
+      if (!r || !r.ok) return offlineScan(code);
       setStats(r.stats);
-      if (!r.ok) return verdict('bad', 'Hmm.', 'Something went wrong', r.error || '', '', null);
       if (r.wrongEvent) { buzz([200, 100, 200]); return verdict('bad', 'Wrong night', 'Ticket is for another event', r.wrongEvent, '', null); }
       if (!r.found) { buzz([200, 100, 200]); return verdict('bad', 'Not on the list', 'This ticket is not in this event', '', '', null); }
       lastScan = r;
