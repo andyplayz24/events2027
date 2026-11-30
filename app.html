@@ -582,7 +582,7 @@
         <label class="lim" style="display:block;margin-top:8px">Ticket<select id="lTicket"><option value="qr">QR code</option><option value="words">3 random words</option></select></label>
         <label class="lim" style="display:block;margin-top:8px">Selfie at sign-up<select id="lPhoto"><option value="1">Required</option><option value="opt">Optional</option><option value="0">Not asked</option></select></label>
         <button class="btn btn-small" id="limBtn" type="button" style="margin-top:10px;width:100%">Save limits</button>
-        <div class="msg" id="limMsg" style="margin-top:6px">Blank = no limit. Change any time, even live.</div>
+        <div class="msg" id="limMsg" style="margin-top:6px">Blank = no limit. Change any time, even live. With a total set, boys and girls add up to it by themselves.</div>
         <details style="margin-top:6px"><summary class="muted" style="font-size:13px;cursor:pointer">What happens when a limit is full?</summary>
           <div class="msg" style="margin-top:6px;line-height:1.5">Boys/girls full: new sign-ups go to the waiting list.<br>Total full: the link closes for everyone.<br>Grade 11 full (LFIGP or other schools): the next grade 11 from that group, boy or girl, is told "fully booked" and locked out of this event.</div>
         </details>
@@ -707,6 +707,7 @@
     <div class="msg" id="gmInMsg" style="margin-bottom:10px"></div>
     <div class="admin-only">
       <div class="rmrow" id="gmRemove">
+        <button type="button" class="danger" data-how="cancel" style="grid-column:1 / -1">Cancel ticket<br><small>They asked, or they are not coming. Frees the spot.</small></button>
         <button type="button" class="danger" data-how="full">Remove: too full<br><small>emails them</small></button>
         <button type="button" class="danger" data-how="kick">Kick for this event</button>
         <button type="button" class="danger" data-how="ban">Ban forever</button>
@@ -1045,6 +1046,21 @@
     Object.assign(cur, ev);
   }
   function setF(id, v) { if (dirty[id] || document.activeElement === $(id)) return; $(id).value = v; }
+  // Boys + girls always add up to the total: with a total of 300, typing 150 boys makes girls 150 by itself (and the other way round).
+  // Changing the total keeps the boys number and gives the rest to the girls. With no total set, nothing is changed for you.
+  function balance(b, g, t, note) {
+    var num = function (id) { var v = $(id).value.trim(); return v === '' ? null : Math.max(0, parseInt(v, 10) || 0); };
+    var put = function (id, v) { $(id).value = String(v); if (dirty) dirty[id] = true; };
+    var say = function () { if (!note) return; var T = num(t), B = num(b), G = num(g); if (T !== null && B !== null && G !== null) $(note).textContent = B + G === T ? 'Boys ' + B + ' + girls ' + G + ' = ' + T + '. Tap Save limits to keep it.' : 'Boys ' + B + ' is more than the total of ' + T + '.'; };
+    $(b).addEventListener('input', function () { var T = num(t), B = num(b); if (T !== null && B !== null) put(g, Math.max(0, T - B)); say(); });
+    $(g).addEventListener('input', function () { var T = num(t), G = num(g); if (T !== null && G !== null) put(b, Math.max(0, T - G)); say(); });
+    $(t).addEventListener('input', function () {
+      var T = num(t), B = num(b), G = num(g); if (T === null) return;
+      if (B !== null) put(g, Math.max(0, T - B)); else if (G !== null) put(b, Math.max(0, T - G));
+      say();
+    });
+  }
+  balance('lBoys', 'lGirls', 'lTotal', 'limMsg'); balance('nBoys', 'nGirls', 'nTotal', '');
   function renderEventHeader() {
     $('eName').textContent = cur.name;
     $('crumb').textContent = cur.name;
@@ -1188,7 +1204,7 @@
     if (!guests.length) { $('gList').innerHTML = '<div class="empty">' + (loading ? 'Loading guests…' : '<b>No one yet</b>Share the sign-up link to start filling the list.') + '</div>'; return; }
     $('gList').innerHTML = list.map(function (g) {
       return '<div class="guest" data-g="' + esc(g.id) + '">' + (g.thumb ? '<img class="av" alt="" src="' + esc(g.thumb) + '">' : '<div class="av" style="background:' + avColor(g.id) + '">' + esc(initials(g.name).toUpperCase()) + '</div>') +
-        '<div class="g"><div class="gn">' + esc(g.name) + (g.removed ? ' <span style="color:var(--red,#ff5a6a);font-weight:800">' + (g.removed === 'ban' ? 'Banned' : g.removed === 'full' ? 'Cancelled (too full)' : 'Removed') + '</span>' : (g.suspicious ? ' <span style="color:var(--red,#ff5a6a);font-weight:800">Suspicious</span>' : (g.check ? ' <span style="color:var(--sun,#ffc24b);font-weight:800">Check ID</span>' : ''))) + '</div><div class="gs"><span>Grade ' + esc(g.grade) + (g.school ? ', ' + esc(g.school) : '') + '</span>' +
+        '<div class="g"><div class="gn">' + esc(g.name) + (g.removed ? ' <span style="color:var(--red,#ff5a6a);font-weight:800">' + (g.removed === 'ban' ? 'Banned' : g.removed === 'full' ? 'Cancelled (too full)' : g.removed === 'cancel' ? 'Cancelled' : 'Removed') + '</span>' : (g.suspicious ? ' <span style="color:var(--red,#ff5a6a);font-weight:800">Suspicious</span>' : (g.check ? ' <span style="color:var(--sun,#ffc24b);font-weight:800">Check ID</span>' : ''))) + '</div><div class="gs"><span>Grade ' + esc(g.grade) + (g.school ? ', ' + esc(g.school) : '') + '</span>' +
         (g.checkedIn ? '<span class="in">In at ' + esc(String(g.time).replace(/^.*, /, '')) + (g.by ? ' by ' + esc(g.by) : '') + '</span>' : '<span>Not in yet</span>') +
         ((g.removed || g.suspicious) && g.reason ? '<span style="color:var(--red,#e5484d);flex-basis:100%">' + esc(g.reason) + '</span>' : '') +
         '</div></div><button class="pay' + (g.paid ? ' yes' : '') + '" data-t="' + esc(g.id) + '">' + (g.paid ? 'Paid' : 'Not paid') + '</button></div>';
@@ -1624,14 +1640,17 @@
   }
   function showRefusal(r, late) {
     var who = r.name, pre = late ? 'STOP: ' : '';
-    if (r.removed) { buzz([400, 120, 400, 120, 400]); return verdict('bad', pre + (r.removed === 'ban' ? 'Banned' : r.removed === 'full' ? 'Cancelled' : 'Removed'), who, (r.reason || (r.removed === 'ban' ? 'Banned by an admin' : r.removed === 'full' ? 'Ticket cancelled because the event got too full' : 'Kicked from this event by an admin')) + '. Do not let in.', 'Tell them to text Andrea, ' + r.id, null); }
+    if (r.removed) { buzz([400, 120, 400, 120, 400]); return verdict('bad', pre + (r.removed === 'ban' ? 'Banned' : r.removed === 'full' || r.removed === 'cancel' ? 'Cancelled' : 'Removed'), who, (r.reason || (r.removed === 'ban' ? 'Banned by an admin' : r.removed === 'full' ? 'Ticket cancelled because the event got too full' : r.removed === 'cancel' ? 'Ticket cancelled' : 'Kicked from this event by an admin')) + '. Do not let in.', 'Tell them to text Andrea, ' + r.id, null); }
     if (r.suspicious) { buzz([400, 120, 400, 120, 400]); return verdict('bad', pre + 'Suspicious', who, (r.reason || 'Linked to someone on the Blocked list') + '. Do not let in.', 'Tell them to text Andrea, ' + r.id, null); }
     if (!r.eligible) { buzz([200, 100, 200]); return verdict('bad', pre + 'Bounced', who, 'Grade ' + r.grade + '. Only grades 11 and 12 can come in.', r.id, null); }
     if (r.alreadyCheckedIn) { buzz([400, 120, 400, 120, 400]); return verdict('bad', pre + 'Already used: fake copy', who, (WORDS_ON ? 'These words were' : 'This QR was') + ' already used. Whoever has it now is using a copied or shared ticket. Do NOT let in.', 'Used ' + (r.time || '') + (r.by ? ', scanned by ' + r.by : ''), null); }
     if (!r.found && late) { buzz([200, 100, 200]); return verdict('bad', 'STOP: Not on the list', 'This ticket is not in this event', '', '', null); }
   }
   function localStats() {
-    setStats({ signedUp: guests.length, checkedIn: guests.filter(function (g) { return g.checkedIn; }).length, paid: guests.filter(function (g) { return g.paid; }).length });
+    var live = guests.filter(function (g) { return !g.removed; });
+    var st = {}, old = (cur && cur.stats) || {}; Object.keys(old).forEach(function (k) { st[k] = old[k]; });
+    st.signedUp = live.length; st.checkedIn = guests.filter(function (g) { return g.checkedIn; }).length; st.paid = live.filter(function (g) { return g.paid; }).length;
+    setStats(st);
   }
   function offlineScan(code) {
     var c = String(code).trim().toUpperCase(), evId = '', t = c;
@@ -1647,7 +1666,7 @@
     if (!g || g.removed || g.suspicious || [11, 12].indexOf(Number(g.grade)) < 0 || g.checkedIn) note(); else enqueue('scan', { event: cur.id, code: c });
     if (!g) { buzz([200, 100, 200]); var sa = savedAt(cur.id), sd = sa ? new Date(sa) : null; return verdict('bad', 'Not on the list', 'Not in the guest list saved on this phone', sd ? 'Offline. The list was saved at ' + ('0' + sd.getHours()).slice(-2) + ':' + ('0' + sd.getMinutes()).slice(-2) + '. Anyone who signed up after that is not on it yet.' : 'Offline, and no guest list is saved on this phone yet.', '', null); }
     var who = g.name, what = 'Grade ' + g.grade + (g.school ? ', ' + g.school : '') + ', ' + (g.paid ? 'paid' : 'not paid');
-    if (g.removed) { buzz([400, 120, 400, 120, 400]); return verdict('bad', g.removed === 'ban' ? 'Banned' : g.removed === 'full' ? 'Cancelled' : 'Removed', who, (g.reason || 'Taken off the list') + '. Do not let in.', 'Tell them to text Andrea, ' + g.id, null); }
+    if (g.removed) { buzz([400, 120, 400, 120, 400]); return verdict('bad', g.removed === 'ban' ? 'Banned' : g.removed === 'full' || g.removed === 'cancel' ? 'Cancelled' : 'Removed', who, (g.reason || 'Taken off the list') + '. Do not let in.', 'Tell them to text Andrea, ' + g.id, null); }
     if (g.suspicious) { buzz([400, 120, 400, 120, 400]); return verdict('bad', 'Suspicious', who, (g.reason || 'Linked to someone on the Blocked list') + '. Do not let in.', 'Tell them to text Andrea, ' + g.id, null); }
     if ([11, 12].indexOf(Number(g.grade)) < 0) { buzz([200, 100, 200]); return verdict('bad', 'Bounced', who, 'Only grades 11 & 12 allowed', g.id, null); }
     if (g.checkedIn) { buzz([400, 120, 400, 120, 400]); return verdict('bad', 'Already used: fake copy', who, (WORDS_ON ? 'These words were' : 'This QR was') + ' already used. Whoever has it now is using a copied or shared ticket. Do NOT let in.', 'Used ' + g.time + (g.by ? ', scanned by ' + g.by : ''), null); }
@@ -1731,7 +1750,8 @@
         Array.prototype.forEach.call($('gmRemove').querySelectorAll('button'), function (x) { x.classList.remove('armed'); });
         b.classList.add('armed');
         var how = b.getAttribute('data-how');
-        $('gmMsg').textContent = how === 'full' ? 'Tap again: their ticket is cancelled and they get an email saying the event got too full.' :
+        $('gmMsg').textContent = how === 'cancel' ? 'Tap again: their ticket stops working and their spot is free for someone else. No email is sent.' :
+          how === 'full' ? 'Tap again: their ticket is cancelled and they get an email saying the event got too full.' :
           how === 'kick' ? 'Tap again: their QR stops working for this event (no email).' :
           how === 'ban' ? 'Tap again: their QR stops working and they can never sign up again.' : 'Tap again to put them back on the list. They get an email saying a spot opened up.';
         return;
@@ -1742,9 +1762,9 @@
         b.disabled = false; b.classList.remove('armed');
         if (!r.ok) { $('gmMsg').textContent = r.error || 'Could not save.'; return; }
         var g = guests.find(function (x) { return x.id === id; });
-        if (g) { g.removed = r.removed || ''; g.reason = g.removed === 'ban' ? 'Banned by an admin' : g.removed === 'full' ? 'Ticket cancelled because the event got too full' : g.removed === 'kick' ? 'Kicked from this event by an admin' : ''; }
+        if (g) { g.removed = r.removed || ''; g.reason = g.removed === 'ban' ? 'Banned by an admin' : g.removed === 'full' ? 'Ticket cancelled because the event got too full' : g.removed === 'cancel' ? 'Ticket cancelled (they asked, or they are not coming)' : g.removed === 'kick' ? 'Kicked from this event by an admin' : ''; }
         setStats(r.stats); renderGuests(); renderSchools();
-        $('gmMsg').textContent = how2 === 'full' ? 'Done. Their ticket is cancelled and they were emailed.' : how2 === 'kick' ? 'Done. Kicked for this event.' : how2 === 'ban' ? 'Done. Banned and added to the Blocked tab.'
+        $('gmMsg').textContent = how2 === 'cancel' ? 'Done. Ticket cancelled. Their spot is free again.' : how2 === 'full' ? 'Done. Their ticket is cancelled and they were emailed. Their spot is free again.' : how2 === 'kick' ? 'Done. Kicked for this event. Their spot is free again.' : how2 === 'ban' ? 'Done. Banned and added to the Blocked tab. Their spot is free again.'
           : r.emailed === 'yes' ? 'Done. They are back on the list and were emailed that a spot opened up.'
           : r.emailed === 'limit' ? 'Done. They are back on the list. The email could not be sent (today\'s email limit is used up), so tell them yourself.'
           : r.emailed === 'none' ? 'Done. They are back on the list. No email address on file, so tell them yourself.'
@@ -1755,7 +1775,7 @@
   });
   // The profile's details. Status is followed by the reason whenever someone is removed, suspicious or needs an ID check.
   function gmRows(g) {
-    var status = g.removed ? (g.removed === 'ban' ? 'Banned' : g.removed === 'full' ? 'Cancelled (too full)' : 'Removed') : (g.suspicious ? 'Suspicious' : (g.check ? 'Check ID' : 'OK'));
+    var status = g.removed ? (g.removed === 'ban' ? 'Banned' : g.removed === 'full' ? 'Cancelled (too full)' : g.removed === 'cancel' ? 'Cancelled' : 'Removed') : (g.suspicious ? 'Suspicious' : (g.check ? 'Check ID' : 'OK'));
     var rows = [['Ticket', g.id], ['Grade', g.grade], ['School', g.school || '–'], ['Gender', g.gender || '–'], ['WhatsApp', g.phone || '–'],
       ['Email', g.email || '–'], ['Signed up', g.signedUp || '–'], ['Paid', g.paid ? 'Yes' : 'No'],
       ['Checked in', g.checkedIn ? ('Yes, ' + (g.time || '') + (g.by ? ' by ' + g.by : '')) : 'Not yet'],
