@@ -493,6 +493,13 @@
     <div id="evList"></div>
     <div class="msg" id="evMsg"></div>
     <div class="msg hidden" id="weakNote" style="color:var(--sun);margin-top:6px"></div>
+    <details class="fold admin-only" id="blkFold" style="margin-top:18px">
+      <summary><span>Blocked people</span><span class="sum" id="blkSum">Tap to load</span></summary>
+      <div class="fbody" style="padding:0 16px 16px">
+        <input id="blkSearch" placeholder="Search a name or event" style="margin-bottom:10px">
+        <div id="blkList"><div class="muted" style="font-size:13px">Loading…</div></div>
+      </div>
+    </details>
   </section>
 
   <!-- NEW EVENT -->
@@ -554,6 +561,14 @@
       <button class="btn btn-pink" id="scanBtn"><svg><use href="#i-scan"/></svg>Scan tickets</button>
       <button class="btn btn-ghost admin-only" id="shareBtn"><svg><use href="#i-share"/></svg>Share sign-up link</button>
       <div class="muted" id="offReady" style="font-size:13px;text-align:center"></div>
+    </div>
+    <div class="group admin-only" style="margin-bottom:10px;padding:14px 16px">
+      <div class="lim">Freeze sign-ups</div>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button class="btn btn-ghost btn-small" id="fzGirls" type="button" style="flex:1">Freeze girls</button>
+        <button class="btn btn-ghost btn-small" id="fzBoys" type="button" style="flex:1">Freeze boys</button>
+      </div>
+      <div class="msg" id="fzMsg" style="margin-top:8px"></div>
     </div>
     <div class="group admin-only" style="margin-bottom:10px;padding:14px 16px">
       <label class="lim" for="ePrice">Entry price</label>
@@ -627,6 +642,13 @@
       <div class="msg" id="gMsg" style="margin-top:6px"></div>
       </div>
     </details>
+    </div>
+    <div class="group" style="margin-bottom:14px;padding:14px 16px">
+      <div class="row-between"><div class="eyebrow">New sign-ups</div><span class="muted" id="newHint" style="font-size:13px"></span></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:10px">
+        <div style="min-width:0"><div class="lim" id="newGH">Girls</div><div id="newG"></div></div>
+        <div style="min-width:0"><div class="lim" id="newBH">Boys</div><div id="newB"></div></div>
+      </div>
     </div>
     <div class="row-between" style="margin-bottom:10px"><div class="eyebrow">Guest list</div><span class="muted" id="gCount" style="font-size:13px"></span></div>
     <input id="search" placeholder="Search names or ticket IDs" style="margin-bottom:10px">
@@ -754,7 +776,7 @@
   var queue = jget('bq_queue', []), flushing = false, clash = [];
   var events = jget('bq_events', []), cur = null, guests = [], filter = 'all', gfilter = 'all', view = '', history = [];
   var scanner = null, busy = false, lastScan = null, pending = 0, pendingAt = 0, lastOk = 0;
-  var LIVE_MS = 6000;
+  var LIVE_MS = 3000;
   var AV = ['#262626', '#2d2d2d', '#333333', '#2a2a2a', '#303030', '#363636'];
 
   function api(action, params) {
@@ -1076,6 +1098,7 @@
     $('eSub').textContent = [fmtDay(cur.date), cur.location, cur.price].filter(Boolean).join(', ');
     setF('ePrice', cur.price || '');
     setF('eCustom', cur.customPrice || '');
+    paintFreeze();
     Array.prototype.forEach.call($('seg').children, function (b) { b.classList.toggle('on', b.getAttribute('data-s') === cur.status); });
     $('segHint').textContent = HINTS[cur.status] || '';
     setF('lBoys', cur.boysLimit === undefined ? '' : cur.boysLimit); setF('lGirls', cur.girlsLimit === undefined ? '' : cur.girlsLimit); setF('lTotal', cur.totalLimit === undefined ? '' : cur.totalLimit);
@@ -1143,6 +1166,8 @@
     }).catch(function () { $('reopenBtn').disabled = false; $('limMsg').textContent = 'No connection. Try again.'; });
   };
   // Admins can see and change the entry price here. The Sheet reads the same price, so nothing else has to be edited.
+  $('fzGirls').onclick = function () { freeze('freezeGirls'); };
+  $('fzBoys').onclick = function () { freeze('freezeBoys'); };
   $('eCustomBtn').onclick = function () {
     if (!cur) return;
     var id = cur.id, v = $('eCustom').value.trim(), before = cur.customPrice;
@@ -1204,7 +1229,90 @@
       if (view === 'vEvent') { renderEventHeader(); renderGuests(); renderSchools(); }
     }).catch(function () { pending = Math.max(0, pending - 1); });
   }
+  // The newest sign-ups, girls and boys side by side. It redraws every time the list refreshes (every few seconds).
+  function agoTxt(ms) { if (!ms) return ''; var m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.floor(m / 60) + ' h ago' : Math.floor(m / 1440) + ' d ago'; }
+  function renderNew() {
+    if (!cur) return;
+    var live = guests.map(function (g, i) { return { g: g, i: i }; }).filter(function (x) { return !x.g.removed; })
+      .sort(function (a, b) { return ((b.g.at || 0) - (a.g.at || 0)) || (b.i - a.i); });
+    var fresh = 0;
+    [['Girl', 'newG', 'newGH', 'Girls'], ['Boy', 'newB', 'newBH', 'Boys']].forEach(function (c) {
+      var all = live.filter(function (x) { return x.g.gender === c[0]; });
+      $(c[2]).textContent = c[3] + ' (' + all.length + ')';
+      $(c[1]).innerHTML = all.length ? all.slice(0, 6).map(function (x) {
+        var isNew = x.g.at && Date.now() - x.g.at < 600000; if (isNew) fresh++;
+        return '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;padding:6px 0;border-bottom:1px solid var(--line)">' +
+          '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:' + (isNew ? 800 : 500) + '">' + esc(x.g.name) + '</span>' +
+          '<span class="muted" style="flex:none;font-size:12px">' + agoTxt(x.g.at) + '</span></div>';
+      }).join('') : '<div class="muted" style="font-size:13px;padding:6px 0">Nobody yet</div>';
+    });
+    $('newHint').textContent = fresh ? fresh + ' in the last 10 min' : '';
+  }
+  function paintFreeze() {
+    if (!cur) return;
+    [['fzGirls', 'freezeGirls', 'girls'], ['fzBoys', 'freezeBoys', 'boys']].forEach(function (x) {
+      var on = !!cur[x[1]], b = $(x[0]);
+      b.textContent = (on ? 'Unfreeze ' : 'Freeze ') + x[2]; b.classList.toggle('btn-pink', on); b.classList.toggle('btn-ghost', !on);
+    });
+    var fb = !!cur.freezeBoys, fg = !!cur.freezeGirls, who = fb && fg ? 'Girls and boys are' : fg ? 'Girls are' : fb ? 'Boys are' : '';
+    $('fzMsg').textContent = who ? who + ' frozen. They get no ticket: they are told they are on the waiting list and to check again in 1 or 2 hours.'
+      : 'A frozen group gets no new tickets. They are told they are on the waiting list and to check again in 1 or 2 hours.';
+  }
+  function freeze(k) {
+    if (!cur) return;
+    var id = cur.id, next = !cur[k], o = {}, p = { event: id }; o[k] = next; p[k] = next ? '1' : '0';
+    pinSet(o); paintFreeze();
+    var undo = function (msg) { unpin([k]); if (cur && cur.id === id) { cur[k] = !next; paintFreeze(); $('fzMsg').textContent = msg; } };
+    api('updateEvent', p).then(function (r) { if (!r.ok) undo(r.error || 'Could not save.'); }).catch(function () { undo('No connection. Not saved: tap again.'); });
+  }
+  /* ---------- Blocked people (the Blocked tab of the Sheet, sorted into groups) ---------- */
+  var blocked = jget('bq_blocked', []), blkAt = 0;
+  function loadBlocked(force) {
+    if (!force && Date.now() - blkAt < 20000) return;
+    blkAt = Date.now();
+    api('blocked').then(function (r) {
+      if (!r.ok) { $('blkList').innerHTML = '<div class="muted" style="font-size:13px">' + esc(r.error || 'Could not load.') + '</div>'; return; }
+      blocked = r.blocked || []; jset('bq_blocked', blocked); renderBlocked();
+    }).catch(function () { renderBlocked(); });
+  }
+  function renderBlocked() {
+    var q = $('blkSearch').value.trim().toLowerCase();
+    var list = blocked.filter(function (b) { return !q || (b.name + ' ' + b.event).toLowerCase().indexOf(q) >= 0; }).sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+    var act = list.filter(function (b) { return b.active; });
+    $('blkSum').textContent = blocked.filter(function (b) { return b.active; }).length + ' blocked now';
+    var row = function (b) {
+      var day = b.at ? new Date(b.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
+      return '<div style="display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)">' +
+        '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:15px">' + esc(b.name || 'No name') + (b.grade ? ' <span class="muted" style="font-weight:500;font-size:12px">grade ' + esc(b.grade) + '</span>' : '') + '</div>' +
+        '<div class="muted" style="font-size:12.5px;line-height:1.35;margin-top:2px">' + esc(b.reason) + (day ? ' ' + day + '.' : '') + '</div></div>' +
+        '<button class="btn btn-ghost btn-small" style="flex:none" data-blk="' + b.row + '">' + (b.active ? 'Unblock' : 'Block again') + '</button></div>';
+    };
+    var sec = function (title, note, rows) {
+      if (!rows.length) return '';
+      return '<div style="margin-top:14px"><div class="row-between"><div class="eyebrow">' + title + '</div><span class="muted" style="font-size:13px">' + rows.length + '</span></div>' +
+        (note ? '<div class="muted" style="font-size:12.5px;margin:2px 0 4px">' + note + '</div>' : '') + rows.map(row).join('') + '</div>';
+    };
+    var html = sec('Banned from every event', 'Wrong grade or banned by an admin. They cannot sign up for anything.', act.filter(function (b) { return b.kind === 'forever'; }));
+    var byEv = {}, order = [];
+    act.filter(function (b) { return b.kind === 'event'; }).forEach(function (b) { var k = b.event || 'Unknown event'; if (!byEv[k]) { byEv[k] = []; order.push(k); } byEv[k].push(b); });
+    order.forEach(function (k) { html += sec('Blocked for ' + esc(k) + ' only', 'A fake email or number typed twice. Other events are open to them.', byEv[k]); });
+    html += sec('WhatsApp button locked', 'Wrong number 3 times on the group button. Their ticket still works.', act.filter(function (b) { return b.kind === 'group'; }));
+    var un = list.filter(function (b) { return !b.active; });
+    if (un.length) html += '<details style="margin-top:14px"><summary class="muted" style="font-size:13px;cursor:pointer">Unblocked before (' + un.length + ')</summary>' + un.map(row).join('') + '</details>';
+    $('blkList').innerHTML = html || '<div class="muted" style="font-size:13px">' + (q ? 'Nobody matches.' : 'Nobody is blocked.') + '</div>';
+  }
+  $('blkFold').addEventListener('toggle', function () { if (this.open) { renderBlocked(); loadBlocked(true); } });
+  $('blkSearch').oninput = renderBlocked;
+  $('blkList').onclick = function (e) {
+    var btn = e.target.closest ? e.target.closest('[data-blk]') : null; if (!btn) return;
+    var b = blocked.find(function (x) { return String(x.row) === btn.getAttribute('data-blk'); }); if (!b) return;
+    var next = !b.active; b.active = next; renderBlocked();
+    api('setBlock', { row: b.row, name: b.name, on: next ? '1' : '0' }).then(function (r) {
+      if (!r.ok) { b.active = !next; renderBlocked(); $('blkSum').textContent = r.error || 'Could not save.'; loadBlocked(true); } else jset('bq_blocked', blocked);
+    }).catch(function () { b.active = !next; renderBlocked(); $('blkSum').textContent = 'No connection. Not saved.'; });
+  };
   function renderGuests(loading) {
+    renderNew();
     var q = $('search').value.trim().toLowerCase();
     var list = guests.filter(function (g) {
       if (q && g.name.toLowerCase().indexOf(q) < 0 && g.id.toLowerCase().indexOf(q) < 0) return false;

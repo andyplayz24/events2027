@@ -158,7 +158,8 @@
   select { padding-left:10px; }
   .phBtns { flex:1; display:flex; flex-direction:column; gap:8px; min-width:0; }
   .phBtns .phBtn { flex:none; padding:13px 12px; }
-  .joinBtn { display:block; text-align:center; text-decoration:none; padding:15px 16px; border-radius:12px; border:1px solid var(--line, #2a2a2a); color:var(--text, #f4efe6); font-weight:600; font-size:16px; margin-top:10px; }
+  .joinBtn { display:block; text-align:center; text-decoration:none; padding:18px 16px; border-radius:14px; border:0; background:#25D366; color:#04260f; font-weight:800; font-size:18px; margin:16px 0 6px; box-shadow:0 6px 22px rgba(37,211,102,.35); }
+  .joinBtn.soon { background:transparent; border:1px solid var(--line, #2a2a2a); color:var(--text, #f4efe6); font-weight:600; font-size:16px; box-shadow:none; }
   .phLink { background:none; border:0; padding:4px 0; color:var(--muted); font-size:13px; font-weight:500; text-decoration:underline; text-align:left; width:auto; }
 
 
@@ -323,9 +324,9 @@
           <div class="tid" id="tId"></div>
         </div>
       </div>
+      <a id="joinBtn" class="joinBtn hidden" href="#" rel="noopener">Join the WhatsApp group</a>
       <p class="savenow hidden" id="saveNow"></p>
       <button id="saveBtn" type="button" class="hidden">Save to Photos</button>
-      <a id="joinBtn" class="joinBtn hidden" href="#" rel="noopener">Join the WhatsApp group</a>
       <p class="hint" id="mailHint">Show this QR code at the door. It works once, so don't share it.</p>
     </div>
 
@@ -654,7 +655,7 @@
   }
   function setJoin(link, open, off) {
     var jb = $('joinBtn');
-    if (link && /^https:\/\/andyplayz24\.github\.io\//.test(link)) { jb.href = link; jb.textContent = off ? 'WhatsApp group (closed for now)' : open === false ? 'WhatsApp group (opens soon)' : 'Join the WhatsApp group'; jb.classList.remove('hidden'); }
+    if (link && /^https:\/\/andyplayz24\.github\.io\//.test(link)) { jb.href = link; jb.textContent = off ? 'WhatsApp group (closed for now)' : open === false ? 'WhatsApp group (opens soon)' : 'Join the WhatsApp group'; jb.classList.toggle('soon', !!off || open === false); jb.classList.remove('hidden'); }
     else jb.classList.add('hidden');
   }
   function checkTicket(id) {
@@ -950,6 +951,10 @@
       if (res && res.fullyBooked) { store.set(FB, '1'); $('closedMsg').textContent = FULL_TXT; show('vClosed'); return; }
       if (res && res.full) { $('closedMsg').textContent = res.error; show('vClosed'); return; }
       if (res && res.waitlist) {
+        if (res.freeze) {
+          $('waitWhy').textContent = "You're on the waiting list: sign-ups for " + (res.gender === 'Boy' ? 'boys' : 'girls') + " are paused right now. Open this link again in 1 or 2 hours to check if a spot is available.";
+          show('vWait'); return;
+        }
         if (res.told === 'full') {
           $('closedMsg').textContent = 'Sorry, the event is full. See you at the next one!';
           show('vClosed'); return;
