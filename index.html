@@ -253,6 +253,7 @@
         <h1 class="evName"></h1>
         <p class="sub evMeta"></p>
       </div>
+      <p class="hint hidden" id="backHint" style="margin:0 0 12px"></p>
       <form id="f" class="card" autocomplete="off" novalidate>
         <div class="field">
           <label for="name">Full name</label>
@@ -370,6 +371,8 @@
     del: function (k) { try { localStorage.removeItem(k); } catch (e) {} try { document.cookie = k + '=; max-age=0; path=/'; } catch (e) {} }
   };
   var EVENT_ID = (new URLSearchParams(location.search).get('event') || '').trim();
+  // The door QR code (printed from the staff app) adds a door code to the link: that sign-up is marked "at the door".
+  var DOOR = (new URLSearchParams(location.search).get('door') || '').trim().slice(0, 40);
   var DEVICE = store.get('lfigp_dev');
   if (!DEVICE) DEVICE = 'D' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   store.set('lfigp_dev', DEVICE);
@@ -486,7 +489,7 @@
   }
   function direct(p, keep) { return post(API, p, keep); }
   function call0(p, keep) {
-    if (FAST && Date.now() > fastOff) {
+    if (FAST && !DOOR && Date.now() > fastOff) {
       // The first question the page asks ("hello") also shows whether the fast door works here: it gets 9 seconds, then the page stops using it.
       return post(FAST, p, keep, p.action === 'hello' ? 9000 : 0).then(function (res) {
         // "Busy" twice in a row from the fast door (for example its database cannot answer): this page goes to the Google server directly for 10 minutes.
@@ -579,7 +582,7 @@
   var FB = 'lfigp_fb_' + EVENT_ID;
   var FULL_TXT = 'Sorry, this event is fully booked. See you at the next one!';
   // One request when the page opens (event details + is this phone blocked). It keeps trying quietly if the server is busy.
-  var hello = EVENT_ID ? callR({ action: 'hello', device: DEVICE, event: EVENT_ID }, 60).then(function (h) {
+  var hello = EVENT_ID ? callR({ action: 'hello', device: DEVICE, event: EVENT_ID, atdoor: DOOR || undefined }, 60).then(function (h) {
     if (h && (h.event || h.error === 'not_found')) return h;
     // An older server that does not know "hello" yet: ask the two old questions instead.
     return Promise.all([callR({ action: 'eventInfo', event: EVENT_ID }, 8), call({ action: 'checkDevice', device: DEVICE, event: EVENT_ID }).catch(function () { return null; })])
@@ -682,13 +685,23 @@
       $('invalidMsg').textContent = 'No internet connection. Connect and reload this page.'; show('vInvalid');
     });
   }
+  // Someone who signed up for an earlier event on this phone: their details are filled in, they only check them and tap the button.
+  function welcomeBack() {
+    var me = null; try { me = JSON.parse(store.get('bq_me') || 'null'); } catch (e) {}
+    if (!me || !me.name) return;
+    var set = function (id, v) { var el = $(id); if (el && !el.value && v) el.value = v; };
+    set('name', me.name); set('email', me.email); set('phone', me.phone); set('school', me.school);
+    if (me.gender === 'Boy' || me.gender === 'Girl') set('gender', me.gender);
+    if (me.grade === '11' || me.grade === '12') set('grade', me.grade);
+    var h = $('backHint'); h.textContent = 'Welcome back, ' + String(me.name).split(' ')[0] + '. Your details are filled in: check them, then tap Get my ticket.'; h.classList.remove('hidden');
+  }
   function loadEvent() {
     if (TKT && EVENT_ID) { openTicket(TKT); return; }
     if (blocked) return;
     if (!EVENT_ID) { show('vInvalid'); return; }
     // Speed: the form shows straight away (they can start typing); the event name/status fill in a second later.
-    if (store.get(FB)) { $('closedMsg').textContent = FULL_TXT; show('vClosed'); }
-    else { show('vForm'); }
+    if (store.get(FB) && !DOOR) { $('closedMsg').textContent = FULL_TXT; show('vClosed'); }
+    else { show('vForm'); welcomeBack(); }
     Promise.all([hello, deviceCheck]).then(function (all) {
       var r = all[0];
       if (blocked) return;
@@ -711,7 +724,8 @@
       document.querySelector('#vTicket .evMeta').textContent = ev.date || '';
       if (ev.full) $('closedMsg').textContent = ev.fullMsg || 'Sorry, this event is full, so sign-ups are closed.';
       // Told "fully booked" for this event before: it stays that way on this phone, even after a refresh.
-      if (store.get(FB)) { $('closedMsg').textContent = FULL_TXT; show('vClosed'); return; }
+      if (ev.door) { var dt = document.querySelector('#vForm .tag'); if (dt) dt.textContent = 'Sign-up at the door'; }
+      if (store.get(FB) && !ev.door) { $('closedMsg').textContent = FULL_TXT; show('vClosed'); return; }
       if (!ev.open) show('vClosed');
       else if (!document.querySelector('#vForm.on')) show('vForm');
     }).catch(function () {
@@ -945,7 +959,7 @@
     var slow = setTimeout(function () { if (btn.disabled && !queued) btn.textContent = 'Lots of people right now. Stay on this page…'; }, 9000);
     var sig = { ms: T0 ? Date.now() - T0 : 0, tries: PRESSES, wd: navigator.webdriver ? 1 : 0 };
     // Busy server: the page stays in the queue and keeps trying by itself for several minutes. Nobody has to press again.
-    callR({ action: 'signup', event: EVENT_ID, name: name, grade: grade, email: email, phone: phone, gender: gender, school: school, photo: SHOW_PHOTO ? PHOTO : '', thumb: SHOW_PHOTO ? THUMB : '', device: DEVICE, sure: SURE, sig: sig }, 30,
+    callR({ action: 'signup', event: EVENT_ID, name: name, grade: grade, email: email, phone: phone, gender: gender, school: school, photo: SHOW_PHOTO ? PHOTO : '', thumb: SHOW_PHOTO ? THUMB : '', device: DEVICE, sure: SURE, sig: sig, atdoor: DOOR || undefined }, 30,
           function (n) { queued = true; btn.textContent = n > 2 ? 'You\'re in the queue. Stay on this page…' : 'Lots of people right now. Stay on this page…'; }).then(function (res) {
       clearTimeout(slow);
       if (res && res.fullyBooked) { store.set(FB, '1'); $('closedMsg').textContent = FULL_TXT; show('vClosed'); return; }
@@ -970,10 +984,12 @@
         return;
       }
       store.set(TK, res.id);
+      // Remembered on this phone only, so the next event's form is already filled in.
+      try { store.set('bq_me', JSON.stringify({ name: name, email: email, phone: phone, gender: gender, school: school, grade: String(grade) })); } catch (e) {}
       $('tName').textContent = res.name; $('tGrade').textContent = res.grade; $('tId').textContent = res.id; setSchool(res.school || school);
       ticket = { name: res.name, grade: res.grade, school: res.school || school, id: res.id, code: res.code, words: res.words || '', event: res.eventName || document.querySelector('#vTicket .ev').textContent, date: (document.querySelector('#vTicket .evMeta') || {}).textContent || '' };
       $('mailHint').textContent = 'Show this QR code at the door. It works once, so don\'t share it. No email after a few minutes? Look in your spam folder.'; saveNow('qr');
-      $('tTag').textContent = 'You\'re on the list'; $('qr').className = '';
+      $('tTag').textContent = res.door ? 'Door ticket: show it to the staff now' : 'You\'re on the list'; $('qr').className = '';
       $('qr').innerHTML = '';
       $('saveBtn').classList.remove('hidden'); $('saveBtn').textContent = 'Save to Photos';
       if (res.words) {

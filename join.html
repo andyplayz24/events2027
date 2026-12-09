@@ -297,6 +297,16 @@
         return busy ? again() : r;
       }, function () { return again(); });
   }
+  // Verified: the phone is handed to WhatsApp. The group link is never shown on the page (nothing to copy or long-press).
+  // Tapping the button always works, also inside mail apps; the automatic hand-over a moment later is only a shortcut.
+  function win(r) {
+    if (!(r && r.ok && /^https:\/\/chat\.whatsapp\.com\//.test(r.link))) return false;
+    $('okTitle').textContent = 'You\'re verified, ' + String(r.name || '').split(' ')[0] + '!';
+    $('go').onclick = function () { location.href = r.link; };
+    show('vOk');
+    setTimeout(function () { try { location.replace(r.link); } catch (e) {} }, 900);
+    return true;
+  }
   var going = false;
   $('btn').onclick = function () {
     if (going) return;
@@ -306,15 +316,7 @@
     going = true; $('btn').disabled = true; $('btn').textContent = 'Checking…';
     ask({ action: 'joinGroup', t: T, phone: phone, device: DEVICE }).then(function (r) {
       going = false; $('btn').disabled = false; $('btn').textContent = 'Open the WhatsApp group';
-      if (r && r.ok && /^https:\/\/chat\.whatsapp\.com\//.test(r.link)) {
-        $('okTitle').textContent = 'You\'re verified, ' + String(r.name || '').split(' ')[0] + '!';
-        // The group link is never shown on the page (nothing to copy or long-press): the phone is handed straight to WhatsApp.
-        // Tapping the button always works, also inside mail apps; the automatic hand-over a moment later is only a shortcut.
-        $('go').onclick = function () { location.href = r.link; };
-        show('vOk');
-        setTimeout(function () { try { location.replace(r.link); } catch (e) {} }, 900);
-        return;
-      }
+      if (win(r)) return;
       // Only a real "no" shows the Sorry screen. A wrong number, a group that is not open yet or a busy server stay on this page.
       if (r && (r.code === 'link' || r.code === 'no' || r.code === 'used')) { no(r.error); return; }
       if (r && r.busy) { err.textContent = 'It is very busy right now. Tap the button again in a minute.'; return; }
@@ -322,6 +324,13 @@
     });
   };
   $('phone').onkeydown = function (e) { if (e.key === 'Enter') $('btn').onclick(); };
+  // On the phone that signed up, no number is needed: the server recognises it. Tried once, quietly, when the page opens.
+  going = true; $('btn').disabled = true; $('btn').textContent = 'Checking…';
+  ask({ action: 'joinGroup', t: T, phone: '', device: DEVICE }).then(function (r) {
+    going = false; $('btn').disabled = false; $('btn').textContent = 'Open the WhatsApp group';
+    if (win(r)) return;
+    if (r && (r.code === 'link' || r.code === 'no' || r.code === 'used')) no(r.error);
+  });
 })();
 </script>
 </body>

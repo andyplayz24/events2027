@@ -15,6 +15,7 @@
 <link rel="preload" href="archivo.woff2" as="font" type="font/woff2" crossorigin>
 <style>@font-face { font-family: 'Archivo'; font-style: normal; font-display: swap; font-weight: 100 900; font-stretch: 62% 125%; src: url(archivo.woff2) format('woff2-variations'), url(archivo.woff2) format('woff2'); }</style>
 <script src="html5-qrcode.min.js" defer></script>
+<script src="qrcode.min.js" defer></script>
 <script src="jsQR.min.js" defer></script>
 <script src="scanner.js"></script>
 <style>
@@ -218,6 +219,7 @@
   .unlock h2 { font-size:34px; }
   @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
   body.scanner-only .admin-only { display: none !important; }
+  .tabhide { display: none !important; }
 
   /* ---- Theme: black, white and grey. Colour is only used where it means something:
      green = let in / paid, amber = check / collect payment, red = refuse. One typeface (Archivo); headings set wide. ---- */
@@ -562,7 +564,12 @@
       <button class="btn btn-ghost admin-only" id="shareBtn"><svg><use href="#i-share"/></svg>Share sign-up link</button>
       <div class="muted" id="offReady" style="font-size:13px;text-align:center"></div>
     </div>
-    <div class="group admin-only" style="margin-bottom:10px;padding:14px 16px">
+    <div class="filters" id="evTabs" style="margin:0 0 14px">
+      <button class="chip on" data-t="list" type="button">Guest list</button>
+      <button class="chip" data-t="new" type="button" id="tabNew">New and door</button>
+      <button class="chip admin-only" data-t="set" type="button">Settings</button>
+    </div>
+    <div data-tab="set" class="group admin-only" style="margin-bottom:10px;padding:14px 16px">
       <div class="lim">Freeze sign-ups</div>
       <div style="display:flex;gap:8px;margin-top:8px">
         <button class="btn btn-ghost btn-small" id="fzGirls" type="button" style="flex:1">Freeze girls</button>
@@ -570,7 +577,7 @@
       </div>
       <div class="msg" id="fzMsg" style="margin-top:8px"></div>
     </div>
-    <div class="group admin-only" style="margin-bottom:10px;padding:14px 16px">
+    <div data-tab="set" class="group admin-only" style="margin-bottom:10px;padding:14px 16px">
       <label class="lim" for="ePrice">Entry price</label>
       <div style="display:flex;gap:8px;margin-top:4px">
         <input id="ePrice" placeholder="150" maxlength="30" autocomplete="off" style="flex:1;min-width:0">
@@ -584,7 +591,7 @@
       </div>
       <div class="msg" id="eCustomMsg" style="margin-top:6px">For guests marked YES under Custom Price in the Sheet. Everyone else pays the entry price.</div>
     </div>
-    <div class="group admin-only">
+    <div data-tab="set" class="group admin-only">
     <details class="fold admin-only" id="limFold">
       <summary><span>Limits</span><span class="sum" id="limSum">No limits</span></summary>
       <div class="fbody">
@@ -610,18 +617,18 @@
         </details>
       </div>
     </details>
-    <details class="fold admin-only" id="schFold">
+    <details data-tab="set" class="fold admin-only" id="schFold">
       <summary><span>Schools</span><span class="sum" id="schSum"></span></summary>
       <div class="fbody"><div class="schools" id="schoolList"></div></div>
     </details>
-    <div class="panel admin-only" style="margin-bottom:10px">
+    <div data-tab="set" class="panel admin-only" style="margin-bottom:10px">
       <div class="eyebrow" style="margin-bottom:10px">Status</div>
       <div class="seg" id="seg">
         <button data-s="Planned">Planned</button><button data-s="Open">Open</button><button data-s="Closed">Closed</button><button data-s="Done">Done</button>
       </div>
       <div class="seg-hint" id="segHint"></div>
     </div>
-    <details class="fold admin-only" id="grpPanel" style="margin-bottom:18px">
+    <details data-tab="set" class="fold admin-only" id="grpPanel" style="margin-bottom:18px">
       <summary><span>WhatsApp group</span><span class="sum" id="grpSum">Set up after sign-ups close</span></summary>
       <div class="fbody">
       <div id="grpNudge" class="hidden" style="margin-bottom:10px;padding:10px 12px;border-radius:8px;border:1px solid #3a3a3a;font-weight:600">Sign-ups are closed. Now make the group and send everyone their link.</div>
@@ -643,29 +650,32 @@
       </div>
     </details>
     </div>
-    <div class="group" style="margin-bottom:14px;padding:14px 16px">
+    <div data-tab="new" class="group" style="margin-bottom:14px;padding:14px 16px">
       <div class="row-between"><div class="eyebrow">New sign-ups</div><span class="muted" id="newHint" style="font-size:13px"></span></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:10px">
         <div style="min-width:0"><div class="lim" id="newGH">Girls</div><div id="newG"></div></div>
         <div style="min-width:0"><div class="lim" id="newBH">Boys</div><div id="newB"></div></div>
       </div>
+      <div class="row-between" style="margin-top:18px"><div class="eyebrow">Signed up at the door</div><span class="muted" id="doorCount" style="font-size:13px"></span></div>
+      <div class="muted" style="font-size:12.5px;margin:2px 0 4px">They scanned the door QR code. They pay double and count in the totals.</div>
+      <div id="doorList"></div>
     </div>
-    <div class="row-between" style="margin-bottom:10px"><div class="eyebrow">Guest list</div><span class="muted" id="gCount" style="font-size:13px"></span></div>
-    <input id="search" placeholder="Search names or ticket IDs" style="margin-bottom:10px">
-    <div class="filters" id="filters" style="margin-bottom:6px">
+    <div data-tab="list" class="row-between" style="margin-bottom:10px"><div class="eyebrow">Guest list</div><span class="muted" id="gCount" style="font-size:13px"></span></div>
+    <input data-tab="list" id="search" placeholder="Search names or ticket IDs" style="margin-bottom:10px">
+    <div data-tab="list" class="filters" id="filters" style="margin-bottom:6px">
       <button class="chip on" data-f="all">Everyone</button>
       <button class="chip" data-f="in">Came in</button>
       <button class="chip" data-f="out">Not in yet</button>
       <button class="chip" data-f="paid">Paid</button>
       <button class="chip" data-f="unpaid">Not paid</button>
     </div>
-    <div class="filters" id="gfilters" style="margin-bottom:12px">
+    <div data-tab="list" class="filters" id="gfilters" style="margin-bottom:12px">
       <button class="chip on" data-g="all">Girls and boys</button>
       <button class="chip" data-g="Girl" id="gfGirl">Girls only</button>
       <button class="chip" data-g="Boy" id="gfBoy">Boys only</button>
     </div>
-    <div class="guests" id="gList"></div>
-    <div class="danger admin-only">
+    <div data-tab="list" class="guests" id="gList"></div>
+    <div data-tab="set" class="danger admin-only">
       <button class="btn btn-ghost del-btn" id="delBtn" type="button">Delete event from the app</button>
       <div class="del-confirm hidden" id="delConfirm">
         <p><b>Delete this event from the app?</b> It disappears from your events list. Its tab in the Google Sheet and every guest, payment and scan stay saved.</p>
@@ -723,6 +733,16 @@
       <div class="linkbox" id="shLink"></div>
       <button class="btn btn-pink" id="doShare"><svg><use href="#i-share"/></svg>Share link</button>
       <button class="btn btn-ghost" id="doCopy">Copy link</button>
+    </div>
+    <div class="panel stack" style="margin-top:14px">
+      <div class="eyebrow">Door QR code</div>
+      <p class="muted" style="margin:0;line-height:1.5">For people who show up without a ticket. They scan it at the entrance and sign up on their own phone. They pay double<span id="doorPrice"></span>, are marked as door sign-ups, and it works while the event is Open or Closed.</p>
+      <button class="btn btn-pink" id="doorMake" type="button">Make the door QR code</button>
+      <div id="doorOut" class="hidden" style="text-align:center">
+        <div id="doorQr" style="background:#fff;padding:14px;border-radius:14px;display:inline-block;line-height:0"></div>
+        <button class="btn btn-ghost" id="doorSave" type="button" style="margin-top:12px">Save as image to print</button>
+      </div>
+      <div class="msg" id="doorMsg"></div>
     </div>
   </section>
 </div>
@@ -1011,7 +1031,7 @@
     guests = jget('bq_g_' + cur.id, []); filter = 'all'; gfilter = 'all'; $('search').value = '';
     Array.prototype.forEach.call($('gfilters').querySelectorAll('.chip'), function (x) { x.classList.toggle('on', x.getAttribute('data-g') === 'all'); });
     Array.prototype.forEach.call($('filters').querySelectorAll('.chip'), function (x) { x.classList.toggle('on', x.getAttribute('data-f') === 'all'); });
-    renderEventHeader(); renderGuests(true);
+    renderEventHeader(); renderGuests(true); setTab('list');
     setTimeout(prefetchPhotos, 600);
     $('delConfirm').classList.add('hidden'); $('delBtn').classList.remove('hidden');
     go('vEvent');
@@ -1247,7 +1267,22 @@
       }).join('') : '<div class="muted" style="font-size:13px;padding:6px 0">Nobody yet</div>';
     });
     $('newHint').textContent = fresh ? fresh + ' in the last 10 min' : '';
+    var door = live.filter(function (x) { return x.g.door; });
+    $('doorCount').textContent = door.length ? String(door.length) : '';
+    $('tabNew').textContent = 'New and door' + (door.length ? ' (' + door.length + ')' : '');
+    $('doorList').innerHTML = door.length ? door.map(function (x) {
+      return '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:7px 0;border-bottom:1px solid var(--line)">' +
+        '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600">' + esc(x.g.name) + '</span>' +
+        '<span class="muted" style="flex:none;font-size:12.5px">' + (x.g.paid ? 'paid' : 'to pay') + (x.g.due ? ' ' + esc(x.g.due) : '') + (x.g.checkedIn ? ', in' : '') + '</span></div>';
+    }).join('') : '<div class="muted" style="font-size:13px;padding:6px 0">Nobody yet. Make the door QR code under Share sign-up link.</div>';
   }
+  var evTab = 'list';
+  function setTab(t) {
+    evTab = t;
+    Array.prototype.forEach.call($('evTabs').children, function (b) { b.classList.toggle('on', b.getAttribute('data-t') === t); });
+    Array.prototype.forEach.call(document.querySelectorAll('#vEvent [data-tab]'), function (el) { el.classList.toggle('tabhide', el.getAttribute('data-tab') !== t); });
+  }
+  $('evTabs').onclick = function (e) { var b = e.target.closest ? e.target.closest('[data-t]') : null; if (b) setTab(b.getAttribute('data-t')); };
   function paintFreeze() {
     if (!cur) return;
     [['fzGirls', 'freezeGirls', 'girls'], ['fzBoys', 'freezeBoys', 'boys']].forEach(function (x) {
@@ -1296,7 +1331,7 @@
     var byEv = {}, order = [];
     act.filter(function (b) { return b.kind === 'event'; }).forEach(function (b) { var k = b.event || 'Unknown event'; if (!byEv[k]) { byEv[k] = []; order.push(k); } byEv[k].push(b); });
     order.forEach(function (k) { html += sec('Blocked for ' + esc(k) + ' only', 'A fake email or number typed twice. Other events are open to them.', byEv[k]); });
-    html += sec('WhatsApp button locked', 'Wrong number 3 times on the group button. Their ticket still works.', act.filter(function (b) { return b.kind === 'group'; }));
+    html += sec('WhatsApp button locked', 'Wrong number too many times on the group button. Their ticket still works.', act.filter(function (b) { return b.kind === 'group'; }));
     var un = list.filter(function (b) { return !b.active; });
     if (un.length) html += '<details style="margin-top:14px"><summary class="muted" style="font-size:13px;cursor:pointer">Unblocked before (' + un.length + ')</summary>' + un.map(row).join('') + '</details>';
     $('blkList').innerHTML = html || '<div class="muted" style="font-size:13px">' + (q ? 'Nobody matches.' : 'Nobody is blocked.') + '</div>';
@@ -1329,7 +1364,7 @@
     if (!guests.length) { $('gList').innerHTML = '<div class="empty">' + (loading ? 'Loading guests…' : '<b>No one yet</b>Share the sign-up link to start filling the list.') + '</div>'; return; }
     $('gList').innerHTML = list.map(function (g) {
       return '<div class="guest" data-g="' + esc(g.id) + '">' + (g.thumb ? '<img class="av" alt="" src="' + esc(g.thumb) + '">' : '<div class="av" style="background:' + avColor(g.id) + '">' + esc(initials(g.name).toUpperCase()) + '</div>') +
-        '<div class="g"><div class="gn">' + esc(g.name) + (g.removed ? ' <span style="color:var(--red,#ff5a6a);font-weight:800">' + (g.removed === 'ban' ? 'Banned' : g.removed === 'full' ? 'Cancelled (too full)' : g.removed === 'cancel' ? 'Cancelled' : 'Removed') + '</span>' : (g.suspicious ? ' <span style="color:var(--red,#ff5a6a);font-weight:800">Suspicious</span>' : (g.check ? ' <span style="color:var(--sun,#ffc24b);font-weight:800">Check ID</span>' : ''))) + '</div><div class="gs"><span>Grade ' + esc(g.grade) + (g.school ? ', ' + esc(g.school) : '') + '</span>' +
+        '<div class="g"><div class="gn">' + esc(g.name) + (g.door ? ' <span style="color:var(--sun,#f5b83d);font-weight:800;font-size:12px">DOOR</span>' : '') + (g.removed ? ' <span style="color:var(--red,#ff5a6a);font-weight:800">' + (g.removed === 'ban' ? 'Banned' : g.removed === 'full' ? 'Cancelled (too full)' : g.removed === 'cancel' ? 'Cancelled' : 'Removed') + '</span>' : (g.suspicious ? ' <span style="color:var(--red,#ff5a6a);font-weight:800">Suspicious</span>' : (g.check ? ' <span style="color:var(--sun,#ffc24b);font-weight:800">Check ID</span>' : ''))) + '</div><div class="gs"><span>Grade ' + esc(g.grade) + (g.school ? ', ' + esc(g.school) : '') + '</span>' +
         (g.checkedIn ? '<span class="in">In at ' + esc(String(g.time).replace(/^.*, /, '')) + (g.by ? ' by ' + esc(g.by) : '') + '</span>' : '<span>Not in yet</span>') +
         ((g.removed || g.suspicious) && g.reason ? '<span style="color:var(--red,#e5484d);flex-basis:100%">' + esc(g.reason) + '</span>' : '') +
         '</div></div><button class="pay' + (g.paid ? ' yes' : '') + '" data-t="' + esc(g.id) + '">' + (g.paid ? 'Paid' : 'Not paid') + '</button></div>';
@@ -1439,7 +1474,36 @@
       cur = null; history = []; go('vEvents', false);
     }).catch(function () { $('delYes').disabled = false; $('delMsg').textContent = 'No connection. Connect to the internet to delete.'; });
   };
-  $('shareBtn').onclick = function () { $('shTitle').textContent = cur.name; $('shLink').textContent = signupLink(cur); $('doCopy').textContent = 'Copy link'; go('vShare'); };
+  $('doorMake').onclick = function () {
+    if (!cur) return;
+    $('doorMsg').textContent = 'Making it…';
+    api('doorCode', { event: cur.id }).then(function (r) {
+      if (!r.ok) { $('doorMsg').textContent = r.error || 'Could not make it.'; return; }
+      if (typeof QRCode === 'undefined') { $('doorMsg').textContent = 'The QR drawing part did not load. Close the app, open it again and retry.'; return; }
+      $('doorMsg').textContent = 'Print it and put it at the entrance. Keep it away from social media: anyone with it can sign up.';
+      var box = $('doorQr'); box.innerHTML = '';
+      new QRCode(box, { text: r.link, width: 720, height: 720, colorDark: '#000000', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
+      Array.prototype.forEach.call(box.querySelectorAll('img,canvas'), function (el) { el.style.width = '230px'; el.style.height = '230px'; });
+      $('doorOut').classList.remove('hidden'); $('doorMake').textContent = 'Show the door QR code again';
+    }).catch(function () { $('doorMsg').textContent = 'No connection. Try again.'; });
+  };
+  $('doorSave').onclick = function () {
+    var src = $('doorQr').querySelector('canvas'); if (!src || !cur) return;
+    var c = document.createElement('canvas'); c.width = 1000; c.height = 1300; var x = c.getContext('2d');
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, 1000, 1300); x.fillStyle = '#000000'; x.textAlign = 'center';
+    x.font = 'bold 64px sans-serif'; x.fillText(cur.name, 500, 130, 900);
+    x.font = '40px sans-serif'; x.fillText('No ticket? Scan to sign up at the door', 500, 210, 900);
+    x.drawImage(src, 140, 280, 720, 720);
+    x.font = '34px sans-serif'; x.fillText('Then show your ticket to the staff', 500, 1100, 900);
+    c.toBlob(function (blob) {
+      var name = 'door-qr-' + cur.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase() + '.png';
+      try { var f = new File([blob], name, { type: 'image/png' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { navigator.share({ files: [f] }).catch(function () {}); return; } } catch (e) {}
+      var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    }, 'image/png');
+  };
+  $('shareBtn').onclick = function () { $('doorOut').classList.add('hidden'); $('doorMsg').textContent = ''; $('doorMake').textContent = 'Make the door QR code';
+    var dp = parseFloat((String(cur.price || '').match(/[0-9]+(?:[.][0-9]+)?/) || [])[0]); $('doorPrice').textContent = dp ? ' (' + (dp * 2) + ')' : '';
+    $('shTitle').textContent = cur.name; $('shLink').textContent = signupLink(cur); $('doCopy').textContent = 'Copy link'; go('vShare'); };
   $('doShare').onclick = function () {
     var url = signupLink(cur);
     if (navigator.share) navigator.share({ title: cur.name, text: 'Get your ticket for ' + cur.name + ':', url: url }).catch(function () { $('doCopy').onclick(); });
@@ -1616,7 +1680,7 @@
   // and Google double-checks in the background. If Google ever disagrees, the screen corrects itself loudly.
   var gAt = {}, justIn = {}, justPaid = {};
   function eligibleG(g) { return !g.removed && !g.suspicious && [11, 12].indexOf(Number(g.grade)) >= 0; }
-  function asR(g) { return { id: g.id, name: g.name, grade: g.grade, school: g.school, paid: g.paid, due: g.due, custom: g.custom, check: g.check, removed: g.removed, suspicious: g.suspicious, reason: g.reason || '', eligible: eligibleG(g), alreadyCheckedIn: !!g.checkedIn, time: g.time, by: g.by }; }
+  function asR(g) { return { id: g.id, name: g.name, grade: g.grade, school: g.school, paid: g.paid, due: g.due, custom: g.custom, door: g.door, check: g.check, removed: g.removed, suspicious: g.suspicious, reason: g.reason || '', eligible: eligibleG(g), alreadyCheckedIn: !!g.checkedIn, time: g.time, by: g.by }; }
   function hhmm() { var d = new Date(); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   function preview(code) {
     busy = true; lastScan = null; scanPhoto = ''; pendingCode = code = String(code).trim(); pendingGuest = null; showConfirm(false); clearTimeout(autoNext);
@@ -1650,7 +1714,7 @@
         // (they signed up a moment ago) and the screen still shows that scan, correct it.
         if (timedOut && good && pendingCode === code && !$('verdict').classList.contains('hidden') && !$('verdict').classList.contains('ok') && !$('verdict').classList.contains('check')) {
           if (r.photo) bigPhotos[cur.id + ':' + r.id] = r.photo;
-          askConfirm(code, { id: r.id, name: r.name, grade: r.grade, school: r.school, paid: r.paid, due: r.due, custom: r.custom, check: r.check, thumb: '' });
+          askConfirm(code, { id: r.id, name: r.name, grade: r.grade, school: r.school, paid: r.paid, due: r.due, custom: r.custom, door: r.door, check: r.check, thumb: '' });
         }
         return;
       }
@@ -1658,7 +1722,7 @@
       if (pendingCode !== code) return;
       if (good) {
         if (r.photo) bigPhotos[cur.id + ':' + r.id] = r.photo;
-        return askConfirm(code, { id: r.id, name: r.name, grade: r.grade, school: r.school, paid: r.paid, due: r.due, custom: r.custom, check: r.check, thumb: '' });
+        return askConfirm(code, { id: r.id, name: r.name, grade: r.grade, school: r.school, paid: r.paid, due: r.due, custom: r.custom, door: r.door, check: r.check, thumb: '' });
       }
       if (!r || !r.ok) return offlineScan(code);   // busy server: use the saved list
       // The server has answered: show it straight away (no second wait), and write the refusal in the scan log in the background.
@@ -1687,7 +1751,7 @@
       var ji = lg && justIn[lg.id], mine = !!(ji && Date.now() - ji.at < 120000);
       if (lg) {
         if (r.alreadyCheckedIn || !mine) { lg.checkedIn = !!r.alreadyCheckedIn; lg.time = r.time; lg.by = r.by; }
-        lg.removed = r.removed || ''; lg.suspicious = !!r.suspicious; if (r.reason !== undefined) lg.reason = r.reason; if (r.due !== undefined) { lg.due = r.due; lg.custom = !!r.custom; }
+        lg.removed = r.removed || ''; lg.suspicious = !!r.suspicious; if (r.reason !== undefined) lg.reason = r.reason; if (r.due !== undefined) { lg.due = r.due; lg.custom = !!r.custom; lg.door = !!r.door; }
         if (r.paid || !(justPaid[lg.id] && Date.now() - justPaid[lg.id] < 120000)) lg.paid = r.paid;
       }
       if (shown === 'confirm' && !okNow && $('verdict').classList.contains('check')) {
@@ -1700,7 +1764,7 @@
       if (shown !== 'confirm' && okNow && !$('verdict').classList.contains('hidden') && !$('verdict').classList.contains('check') && !$('verdict').classList.contains('ok')) {
         // They just signed up, or were let back on the list: show them for checking.
         if (r.photo) bigPhotos[cur.id + ':' + r.id] = r.photo;
-        askConfirm(code, { id: r.id, name: r.name, grade: r.grade, school: r.school, paid: r.paid, due: r.due, custom: r.custom, check: r.check, thumb: (lg && lg.thumb) || '' });
+        askConfirm(code, { id: r.id, name: r.name, grade: r.grade, school: r.school, paid: r.paid, due: r.due, custom: r.custom, door: r.door, check: r.check, thumb: (lg && lg.thumb) || '' });
         if (!bp(r.id)) verify(code, 'confirm');
       }
     }).catch(function () {
@@ -1729,11 +1793,11 @@
   };
   function letIn(code, g) {
     var lg = guests.find(function (x) { return x.id === g.id; }), tm = hhmm();
-    if (!lg) { lg = { id: g.id, name: g.name, grade: g.grade, school: g.school, paid: g.paid, due: g.due, custom: g.custom, check: g.check, thumb: g.thumb || '' }; guests.push(lg); }
+    if (!lg) { lg = { id: g.id, name: g.name, grade: g.grade, school: g.school, paid: g.paid, due: g.due, custom: g.custom, door: g.door, check: g.check, thumb: g.thumb || '' }; guests.push(lg); }
     lg.checkedIn = true; lg.time = tm; lg.by = cfg.me; justIn[g.id] = { at: Date.now(), time: tm }; jset('bq_g_' + cur.id, guests); localStats();
-    lastScan = { id: g.id, name: g.name, grade: g.grade, paid: g.paid, due: g.due, custom: g.custom };
+    lastScan = { id: g.id, name: g.name, grade: g.grade, paid: g.paid, due: g.due, custom: g.custom, door: g.door };
     scanPhoto = bp(g.id) || g.thumb || '';
-    showAdmitted({ name: g.name, grade: g.grade, school: g.school, paid: g.paid, due: g.due, custom: g.custom, check: g.check, by: cfg.me, time: tm });
+    showAdmitted({ name: g.name, grade: g.grade, school: g.school, paid: g.paid, due: g.due, custom: g.custom, door: g.door, check: g.check, by: cfg.me, time: tm });
     api('scan', { event: cur.id, code: code, nophoto: 1 }).then(function (r) {
       if (r && r.stats) setStats(r.stats);
       // The server was busy and did not record it: keep it in this phone's queue and send it again until it is recorded,
@@ -1754,7 +1818,7 @@
   }
   // What the door has to know about money: paid or not, which price this guest has (normal or custom), and how much to collect.
   function payTxt(g) {
-    var kind = g.custom ? 'custom price' : 'normal price';
+    var kind = g.door ? 'DOOR SIGN-UP, double price' : g.custom ? 'custom price' : 'normal price';
     if (g.paid) return 'paid' + (g.due ? ' (' + kind + ', ' + g.due + ')' : '');
     return g.due ? 'not paid, ' + kind + ': ' + g.due + ' to pay' : 'not paid';
   }
@@ -1803,7 +1867,7 @@
     if ([11, 12].indexOf(Number(g.grade)) < 0) { buzz([200, 100, 200]); return verdict('bad', 'Bounced', who, 'Only grades 11 & 12 allowed', g.id, null); }
     if (g.checkedIn) { buzz([400, 120, 400, 120, 400]); return verdict('bad', 'Already used: fake copy', who, (WORDS_ON ? 'These words were' : 'This QR was') + ' already used. Whoever has it now is using a copied or shared ticket. Do NOT let in.', 'Used ' + g.time + (g.by ? ', scanned by ' + g.by : ''), null); }
     g.checkedIn = true; g.time = 'offline'; g.by = cfg.me; jset('bq_g_' + cur.id, guests); localStats();
-    lastScan = { id: g.id, name: g.name, grade: g.grade, paid: g.paid, due: g.due, custom: g.custom, offline: true };
+    lastScan = { id: g.id, name: g.name, grade: g.grade, paid: g.paid, due: g.due, custom: g.custom, door: g.door, offline: true };
     buzz(150);
     if (g.check) return verdict('warn', 'Check ID first', who, what + ', email may be fake', 'Saved offline. Syncs when back online.', g.paid ? true : false);
     if (g.paid) verdict('ok', 'Let them in', who, what, 'Saved offline. Syncs when back online.', true);
@@ -1909,7 +1973,7 @@
   function gmRows(g) {
     var status = g.removed ? (g.removed === 'ban' ? 'Banned' : g.removed === 'full' ? 'Cancelled (too full)' : g.removed === 'cancel' ? 'Cancelled' : 'Removed') : (g.suspicious ? 'Suspicious' : (g.check ? 'Check ID' : 'OK'));
     var rows = [['Ticket', g.id], ['Grade', g.grade], ['School', g.school || '–'], ['Gender', g.gender || '–'], ['WhatsApp', g.phone || '–'],
-      ['Email', g.email || '–'], ['Signed up', g.signedUp || '–'], ['Paid', g.paid ? 'Yes' : 'No'], ['Price', (g.custom ? 'Custom' : 'Normal') + (g.due ? ', ' + g.due : '')],
+      ['Email', g.email || '–'], ['Signed up', g.signedUp || '–'], ['Paid', g.paid ? 'Yes' : 'No'], ['Price', (g.door ? 'Door sign-up (double)' : g.custom ? 'Custom' : 'Normal') + (g.due ? ', ' + g.due : '')],
       ['Checked in', g.checkedIn ? ('Yes, ' + (g.time || '') + (g.by ? ' by ' + g.by : '')) : 'Not yet'],
       ['Status', status]];
     if (status !== 'OK' && g.reason) rows.push(['Why', g.reason]);
