@@ -659,6 +659,13 @@
       <div class="row-between" style="margin-top:18px"><div class="eyebrow">Signed up at the door</div><span class="muted" id="doorCount" style="font-size:13px"></span></div>
       <div class="muted" style="font-size:12.5px;margin:2px 0 4px">They scanned the door QR code. They pay double and count in the totals.</div>
       <div id="doorList"></div>
+      <div class="admin-only">
+        <div class="row-between" style="margin-top:18px"><div class="eyebrow">Waiting list</div><span class="muted" id="waitCount" style="font-size:13px"></span></div>
+        <div class="muted" style="font-size:12.5px;margin:2px 0 4px">Tap Let in to give someone a ticket. They get an email saying they are in, with their ticket and the WhatsApp button.</div>
+        <div id="waitList"><div class="muted" style="font-size:13px;padding:6px 0">Loading…</div></div>
+        <a class="btn btn-ghost btn-small hidden" id="waitSheet" target="_blank" rel="noopener" style="display:block;margin-top:10px;text-align:center;text-decoration:none">Open the waiting list in the Sheet</a>
+        <div class="msg" id="waitMsg" style="margin-top:6px"></div>
+      </div>
     </div>
     <div data-tab="list" class="row-between" style="margin-bottom:10px"><div class="eyebrow">Guest list</div><span class="muted" id="gCount" style="font-size:13px"></span></div>
     <input data-tab="list" id="search" placeholder="Search names or ticket IDs" style="margin-bottom:10px">
@@ -1276,9 +1283,43 @@
         '<span class="muted" style="flex:none;font-size:12.5px">' + (x.g.paid ? 'paid' : 'to pay') + (x.g.due ? ' ' + esc(x.g.due) : '') + (x.g.checkedIn ? ', in' : '') + '</span></div>';
     }).join('') : '<div class="muted" style="font-size:13px;padding:6px 0">Nobody yet. Make the door QR code under Share sign-up link.</div>';
   }
+  /* ---- Waiting list: who is waiting for this event, and a Let in button for each ---- */
+  var waiting = [], waitArm = 0;
+  function loadWaiting() {
+    if (!cur || document.body.classList.contains('scanner-only')) return;
+    var id = cur.id;
+    api('waiting', { event: id }).then(function (r) {
+      if (!cur || cur.id !== id) return;
+      if (!r.ok) { $('waitList').innerHTML = '<div class="muted" style="font-size:13px;padding:6px 0">' + esc(r.error || 'Could not load.') + '</div>'; return; }
+      waiting = r.waiting || [];
+      if (r.sheet) { $('waitSheet').href = r.sheet; $('waitSheet').classList.remove('hidden'); }
+      $('waitCount').textContent = waiting.length + ' waiting' + (r.admitted ? ', ' + r.admitted + ' let in' : '');
+      renderWaiting();
+    }).catch(function () {});
+  }
+  function renderWaiting() {
+    $('waitList').innerHTML = waiting.length ? waiting.map(function (w) {
+      return '<div style="display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)">' +
+        '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(w.name) + '</div>' +
+        '<div class="muted" style="font-size:12.5px">' + esc([w.gender, w.grade ? 'grade ' + w.grade : '', w.school, agoTxt(w.at)].filter(Boolean).join(', ')) + '</div></div>' +
+        '<button class="btn btn-small ' + (waitArm === w.row ? 'btn-pink' : 'btn-ghost') + '" style="flex:none" data-wait="' + w.row + '">' + (waitArm === w.row ? 'Tap again to confirm' : 'Let in') + '</button></div>';
+    }).join('') : '<div class="muted" style="font-size:13px;padding:6px 0">Nobody is waiting.</div>';
+  }
+  $('waitList').onclick = function (e) {
+    var b = e.target.closest ? e.target.closest('[data-wait]') : null; if (!b || !cur) return;
+    var row = Number(b.getAttribute('data-wait')), w = waiting.find(function (x) { return x.row === row; }); if (!w) return;
+    if (waitArm !== row) { waitArm = row; renderWaiting(); return; }
+    waitArm = 0; b.disabled = true; b.textContent = 'Letting in…'; $('waitMsg').textContent = '';
+    api('admit', { event: cur.id, row: row, name: w.name }).then(function (r) {
+      if (!r.ok) { $('waitMsg').textContent = r.error || 'Could not let them in.'; renderWaiting(); return; }
+      $('waitMsg').textContent = w.name + ' is on the list now and was emailed the ticket.';
+      waiting = waiting.filter(function (x) { return x.row !== row; }); renderWaiting(); loadWaiting(); loadGuests();
+    }).catch(function () { $('waitMsg').textContent = 'No connection. Not done: tap Let in again.'; renderWaiting(); });
+  };
   var evTab = 'list';
   function setTab(t) {
     evTab = t;
+    if (t === 'new') loadWaiting();
     Array.prototype.forEach.call($('evTabs').children, function (b) { b.classList.toggle('on', b.getAttribute('data-t') === t); });
     Array.prototype.forEach.call(document.querySelectorAll('#vEvent [data-tab]'), function (el) { el.classList.toggle('tabhide', el.getAttribute('data-tab') !== t); });
   }
