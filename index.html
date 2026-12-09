@@ -466,7 +466,7 @@
     if (tsStarted) return; tsStarted = true;
     window.__tsReady = function () {
       try {
-        tsId = window.turnstile.render('#tsBox', { sitekey: TS_KEY, appearance: 'interaction-only',
+        tsId = window.turnstile.render('#tsBox', { sitekey: TS_KEY, appearance: 'always', size: 'flexible',
           callback: function (t) { tsTok = t; var w = tsWait; tsWait = []; w.forEach(function (f) { f(); }); },
           'expired-callback': function () { tsTok = ''; tsReset(); }, 'error-callback': function () { tsTok = ''; return true; } });
       } catch (e) {}
@@ -489,7 +489,7 @@
     p.ts = tsGrab();
     return call0(p, keep).then(function (res) {
       // The door wants a token and this one was missing or used: wait for a fresh one and ask once more.
-      if (res && !res.ok && res.human) return tsToken(20000).then(function (t) { if (!t) return res; p.ts = t; return call0(p, keep); });
+      if (res && !res.ok && res.human) return tsToken(12000).then(function (t) { if (!t) return { ok: false, human: true, error: 'Tick the "Verify you are human" box above the button, then tap the button again.' }; p.ts = t; return call0(p, keep); });
       return res;
     });
   }
