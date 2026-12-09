@@ -1320,7 +1320,9 @@
       return '<div style="display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)">' +
         '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:15px">' + esc(b.name || 'No name') + (b.grade ? ' <span class="muted" style="font-weight:500;font-size:12px">grade ' + esc(b.grade) + '</span>' : '') + '</div>' +
         '<div class="muted" style="font-size:12.5px;line-height:1.35;margin-top:2px">' + esc(b.reason) + (day ? ' ' + day + '.' : '') + '</div></div>' +
-        '<button class="btn btn-ghost btn-small" style="flex:none" data-blk="' + b.row + '">' + (b.active ? 'Unblock' : 'Block again') + '</button></div>';
+        '<div style="flex:none;display:flex;flex-direction:column;gap:6px"><button class="btn btn-ghost btn-small" data-blk="' + b.row + '">' + (b.active ? 'Unblock' : 'Block again') + '</button>' +
+        (b.active && b.kind !== 'group' ? '<button class="btn btn-small ' + (b.ipBan ? 'btn-pink' : 'btn-ghost') + '" data-ipb="' + b.row + '">' + (b.ipBan ? 'IP ban: ON' : 'IP ban: off') + '</button>' +
+          '<span class="muted" style="font-size:11.5px;text-align:center">' + (b.ips ? b.ips + (b.ips === 1 ? ' IP saved' : ' IPs saved') : 'no IP saved yet') + '</span>' : '') + '</div></div>';
     };
     var sec = function (title, note, rows) {
       if (!rows.length) return '';
@@ -1339,6 +1341,15 @@
   $('blkFold').addEventListener('toggle', function () { if (this.open) { renderBlocked(); loadBlocked(true); } });
   $('blkSearch').oninput = renderBlocked;
   $('blkList').onclick = function (e) {
+    var ipb = e.target.closest ? e.target.closest('[data-ipb]') : null;
+    if (ipb) {
+      var x = blocked.find(function (y) { return String(y.row) === ipb.getAttribute('data-ipb'); }); if (!x) return;
+      var on = !x.ipBan; x.ipBan = on; renderBlocked();
+      api('setIpBan', { row: x.row, name: x.name, on: on ? '1' : '0' }).then(function (r) {
+        if (!r.ok) { x.ipBan = !on; renderBlocked(); $('blkSum').textContent = r.error || 'Could not save.'; } else { x.ips = r.ips; jset('bq_blocked', blocked); renderBlocked(); }
+      }).catch(function () { x.ipBan = !on; renderBlocked(); $('blkSum').textContent = 'No connection. Not saved.'; });
+      return;
+    }
     var btn = e.target.closest ? e.target.closest('[data-blk]') : null; if (!btn) return;
     var b = blocked.find(function (x) { return String(x.row) === btn.getAttribute('data-blk'); }); if (!b) return;
     var next = !b.active; b.active = next; renderBlocked();
@@ -1364,7 +1375,7 @@
     if (!guests.length) { $('gList').innerHTML = '<div class="empty">' + (loading ? 'Loading guests…' : '<b>No one yet</b>Share the sign-up link to start filling the list.') + '</div>'; return; }
     $('gList').innerHTML = list.map(function (g) {
       return '<div class="guest" data-g="' + esc(g.id) + '">' + (g.thumb ? '<img class="av" alt="" src="' + esc(g.thumb) + '">' : '<div class="av" style="background:' + avColor(g.id) + '">' + esc(initials(g.name).toUpperCase()) + '</div>') +
-        '<div class="g"><div class="gn">' + esc(g.name) + (g.door ? ' <span style="color:var(--sun,#f5b83d);font-weight:800;font-size:12px">DOOR</span>' : '') + (g.removed ? ' <span style="color:var(--red,#ff5a6a);font-weight:800">' + (g.removed === 'ban' ? 'Banned' : g.removed === 'full' ? 'Cancelled (too full)' : g.removed === 'cancel' ? 'Cancelled' : 'Removed') + '</span>' : (g.suspicious ? ' <span style="color:var(--red,#ff5a6a);font-weight:800">Suspicious</span>' : (g.check ? ' <span style="color:var(--sun,#ffc24b);font-weight:800">Check ID</span>' : ''))) + '</div><div class="gs"><span>Grade ' + esc(g.grade) + (g.school ? ', ' + esc(g.school) : '') + '</span>' +
+        '<div class="g"><div class="gn">' + esc(g.name) + (g.door ? ' <span style="color:var(--sun,#f5b83d);font-weight:800;font-size:12px">DOOR</span>' : '') + (g.ipWarn ? ' <span style="color:var(--red,#e5484d);font-weight:800;font-size:12px">SAME IP AS A BANNED PERSON</span>' : '') + (g.removed ? ' <span style="color:var(--red,#ff5a6a);font-weight:800">' + (g.removed === 'ban' ? 'Banned' : g.removed === 'full' ? 'Cancelled (too full)' : g.removed === 'cancel' ? 'Cancelled' : 'Removed') + '</span>' : (g.suspicious ? ' <span style="color:var(--red,#ff5a6a);font-weight:800">Suspicious</span>' : (g.check ? ' <span style="color:var(--sun,#ffc24b);font-weight:800">Check ID</span>' : ''))) + '</div><div class="gs"><span>Grade ' + esc(g.grade) + (g.school ? ', ' + esc(g.school) : '') + '</span>' +
         (g.checkedIn ? '<span class="in">In at ' + esc(String(g.time).replace(/^.*, /, '')) + (g.by ? ' by ' + esc(g.by) : '') + '</span>' : '<span>Not in yet</span>') +
         ((g.removed || g.suspicious) && g.reason ? '<span style="color:var(--red,#e5484d);flex-basis:100%">' + esc(g.reason) + '</span>' : '') +
         '</div></div><button class="pay' + (g.paid ? ' yes' : '') + '" data-t="' + esc(g.id) + '">' + (g.paid ? 'Paid' : 'Not paid') + '</button></div>';
@@ -1680,7 +1691,7 @@
   // and Google double-checks in the background. If Google ever disagrees, the screen corrects itself loudly.
   var gAt = {}, justIn = {}, justPaid = {};
   function eligibleG(g) { return !g.removed && !g.suspicious && [11, 12].indexOf(Number(g.grade)) >= 0; }
-  function asR(g) { return { id: g.id, name: g.name, grade: g.grade, school: g.school, paid: g.paid, due: g.due, custom: g.custom, door: g.door, check: g.check, removed: g.removed, suspicious: g.suspicious, reason: g.reason || '', eligible: eligibleG(g), alreadyCheckedIn: !!g.checkedIn, time: g.time, by: g.by }; }
+  function asR(g) { return { id: g.id, name: g.name, grade: g.grade, school: g.school, paid: g.paid, due: g.due, custom: g.custom, door: g.door, ipWarn: g.ipWarn, check: g.check, removed: g.removed, suspicious: g.suspicious, reason: g.reason || '', eligible: eligibleG(g), alreadyCheckedIn: !!g.checkedIn, time: g.time, by: g.by }; }
   function hhmm() { var d = new Date(); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   function preview(code) {
     busy = true; lastScan = null; scanPhoto = ''; pendingCode = code = String(code).trim(); pendingGuest = null; showConfirm(false); clearTimeout(autoNext);
@@ -1714,7 +1725,7 @@
         // (they signed up a moment ago) and the screen still shows that scan, correct it.
         if (timedOut && good && pendingCode === code && !$('verdict').classList.contains('hidden') && !$('verdict').classList.contains('ok') && !$('verdict').classList.contains('check')) {
           if (r.photo) bigPhotos[cur.id + ':' + r.id] = r.photo;
-          askConfirm(code, { id: r.id, name: r.name, grade: r.grade, school: r.school, paid: r.paid, due: r.due, custom: r.custom, door: r.door, check: r.check, thumb: '' });
+          askConfirm(code, { id: r.id, name: r.name, grade: r.grade, school: r.school, paid: r.paid, due: r.due, custom: r.custom, door: r.door, ipWarn: r.ipWarn, check: r.check, thumb: '' });
         }
         return;
       }
@@ -1722,7 +1733,7 @@
       if (pendingCode !== code) return;
       if (good) {
         if (r.photo) bigPhotos[cur.id + ':' + r.id] = r.photo;
-        return askConfirm(code, { id: r.id, name: r.name, grade: r.grade, school: r.school, paid: r.paid, due: r.due, custom: r.custom, door: r.door, check: r.check, thumb: '' });
+        return askConfirm(code, { id: r.id, name: r.name, grade: r.grade, school: r.school, paid: r.paid, due: r.due, custom: r.custom, door: r.door, ipWarn: r.ipWarn, check: r.check, thumb: '' });
       }
       if (!r || !r.ok) return offlineScan(code);   // busy server: use the saved list
       // The server has answered: show it straight away (no second wait), and write the refusal in the scan log in the background.
@@ -1751,7 +1762,7 @@
       var ji = lg && justIn[lg.id], mine = !!(ji && Date.now() - ji.at < 120000);
       if (lg) {
         if (r.alreadyCheckedIn || !mine) { lg.checkedIn = !!r.alreadyCheckedIn; lg.time = r.time; lg.by = r.by; }
-        lg.removed = r.removed || ''; lg.suspicious = !!r.suspicious; if (r.reason !== undefined) lg.reason = r.reason; if (r.due !== undefined) { lg.due = r.due; lg.custom = !!r.custom; lg.door = !!r.door; }
+        lg.removed = r.removed || ''; lg.suspicious = !!r.suspicious; if (r.reason !== undefined) lg.reason = r.reason; if (r.due !== undefined) { lg.due = r.due; lg.custom = !!r.custom; lg.door = !!r.door; lg.ipWarn = !!r.ipWarn; }
         if (r.paid || !(justPaid[lg.id] && Date.now() - justPaid[lg.id] < 120000)) lg.paid = r.paid;
       }
       if (shown === 'confirm' && !okNow && $('verdict').classList.contains('check')) {
@@ -1764,7 +1775,7 @@
       if (shown !== 'confirm' && okNow && !$('verdict').classList.contains('hidden') && !$('verdict').classList.contains('check') && !$('verdict').classList.contains('ok')) {
         // They just signed up, or were let back on the list: show them for checking.
         if (r.photo) bigPhotos[cur.id + ':' + r.id] = r.photo;
-        askConfirm(code, { id: r.id, name: r.name, grade: r.grade, school: r.school, paid: r.paid, due: r.due, custom: r.custom, door: r.door, check: r.check, thumb: (lg && lg.thumb) || '' });
+        askConfirm(code, { id: r.id, name: r.name, grade: r.grade, school: r.school, paid: r.paid, due: r.due, custom: r.custom, door: r.door, ipWarn: r.ipWarn, check: r.check, thumb: (lg && lg.thumb) || '' });
         if (!bp(r.id)) verify(code, 'confirm');
       }
     }).catch(function () {
@@ -1793,11 +1804,11 @@
   };
   function letIn(code, g) {
     var lg = guests.find(function (x) { return x.id === g.id; }), tm = hhmm();
-    if (!lg) { lg = { id: g.id, name: g.name, grade: g.grade, school: g.school, paid: g.paid, due: g.due, custom: g.custom, door: g.door, check: g.check, thumb: g.thumb || '' }; guests.push(lg); }
+    if (!lg) { lg = { id: g.id, name: g.name, grade: g.grade, school: g.school, paid: g.paid, due: g.due, custom: g.custom, door: g.door, ipWarn: g.ipWarn, check: g.check, thumb: g.thumb || '' }; guests.push(lg); }
     lg.checkedIn = true; lg.time = tm; lg.by = cfg.me; justIn[g.id] = { at: Date.now(), time: tm }; jset('bq_g_' + cur.id, guests); localStats();
-    lastScan = { id: g.id, name: g.name, grade: g.grade, paid: g.paid, due: g.due, custom: g.custom, door: g.door };
+    lastScan = { id: g.id, name: g.name, grade: g.grade, paid: g.paid, due: g.due, custom: g.custom, door: g.door, ipWarn: g.ipWarn };
     scanPhoto = bp(g.id) || g.thumb || '';
-    showAdmitted({ name: g.name, grade: g.grade, school: g.school, paid: g.paid, due: g.due, custom: g.custom, door: g.door, check: g.check, by: cfg.me, time: tm });
+    showAdmitted({ name: g.name, grade: g.grade, school: g.school, paid: g.paid, due: g.due, custom: g.custom, door: g.door, ipWarn: g.ipWarn, check: g.check, by: cfg.me, time: tm });
     api('scan', { event: cur.id, code: code, nophoto: 1 }).then(function (r) {
       if (r && r.stats) setStats(r.stats);
       // The server was busy and did not record it: keep it in this phone's queue and send it again until it is recorded,
@@ -1819,6 +1830,7 @@
   // What the door has to know about money: paid or not, which price this guest has (normal or custom), and how much to collect.
   function payTxt(g) {
     var kind = g.door ? 'DOOR SIGN-UP, double price' : g.custom ? 'custom price' : 'normal price';
+    if (g.ipWarn) kind = 'SAME IP AS A BANNED PERSON: check ID, ' + kind;
     if (g.paid) return 'paid' + (g.due ? ' (' + kind + ', ' + g.due + ')' : '');
     return g.due ? 'not paid, ' + kind + ': ' + g.due + ' to pay' : 'not paid';
   }
@@ -1867,7 +1879,7 @@
     if ([11, 12].indexOf(Number(g.grade)) < 0) { buzz([200, 100, 200]); return verdict('bad', 'Bounced', who, 'Only grades 11 & 12 allowed', g.id, null); }
     if (g.checkedIn) { buzz([400, 120, 400, 120, 400]); return verdict('bad', 'Already used: fake copy', who, (WORDS_ON ? 'These words were' : 'This QR was') + ' already used. Whoever has it now is using a copied or shared ticket. Do NOT let in.', 'Used ' + g.time + (g.by ? ', scanned by ' + g.by : ''), null); }
     g.checkedIn = true; g.time = 'offline'; g.by = cfg.me; jset('bq_g_' + cur.id, guests); localStats();
-    lastScan = { id: g.id, name: g.name, grade: g.grade, paid: g.paid, due: g.due, custom: g.custom, door: g.door, offline: true };
+    lastScan = { id: g.id, name: g.name, grade: g.grade, paid: g.paid, due: g.due, custom: g.custom, door: g.door, ipWarn: g.ipWarn, offline: true };
     buzz(150);
     if (g.check) return verdict('warn', 'Check ID first', who, what + ', email may be fake', 'Saved offline. Syncs when back online.', g.paid ? true : false);
     if (g.paid) verdict('ok', 'Let them in', who, what, 'Saved offline. Syncs when back online.', true);

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://cdn.jsdelivr.net https://tickets.events-2027.workers.dev; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://cdn.jsdelivr.net https://tickets.events-2027.workers.dev https://www.cloudflare.com; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <script>/* Can't be shown inside another site's frame (stops click-jacking). */ if (window.top !== window.self) { try { window.top.location.replace(window.location.href); } catch (e) { document.documentElement.style.display = 'none'; } }</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -445,6 +445,12 @@
   // If it cannot be reached from this network, the page talks to the Google server directly, exactly as before.
   var FAST = 'https://tickets.events-2027.workers.dev/';
   var fastOff = 0, fastBusy = 0;
+  // This visitor's public IP address, read from Cloudflare. It is saved with the sign-up so the organisers can see
+  // when a new sign-up comes from the same address as a banned person. No answer (blocked, offline) = nothing is sent.
+  var MYIP = '';
+  try { fetch('https://www.cloudflare.com/cdn-cgi/trace', { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (t) {
+    var m = /^ip=([0-9a-fA-F:.]{7,45})$/m.exec(t || ''); if (m) MYIP = m[1];
+  }).catch(function () {}); } catch (e) {}
   function post(url, p, keep, ms) {
     var opt = { method: 'POST', body: JSON.stringify(p), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, credentials: 'omit', redirect: 'follow', keepalive: !!keep };
     var timer = null;
@@ -959,7 +965,7 @@
     var slow = setTimeout(function () { if (btn.disabled && !queued) btn.textContent = 'Lots of people right now. Stay on this page…'; }, 9000);
     var sig = { ms: T0 ? Date.now() - T0 : 0, tries: PRESSES, wd: navigator.webdriver ? 1 : 0 };
     // Busy server: the page stays in the queue and keeps trying by itself for several minutes. Nobody has to press again.
-    callR({ action: 'signup', event: EVENT_ID, name: name, grade: grade, email: email, phone: phone, gender: gender, school: school, photo: SHOW_PHOTO ? PHOTO : '', thumb: SHOW_PHOTO ? THUMB : '', device: DEVICE, sure: SURE, sig: sig, atdoor: DOOR || undefined }, 30,
+    callR({ action: 'signup', event: EVENT_ID, name: name, grade: grade, email: email, phone: phone, gender: gender, school: school, photo: SHOW_PHOTO ? PHOTO : '', thumb: SHOW_PHOTO ? THUMB : '', device: DEVICE, sure: SURE, sig: sig, atdoor: DOOR || undefined, ip: MYIP || undefined }, 30,
           function (n) { queued = true; btn.textContent = n > 2 ? 'You\'re in the queue. Stay on this page…' : 'Lots of people right now. Stay on this page…'; }).then(function (res) {
       clearTimeout(slow);
       if (res && res.fullyBooked) { store.set(FB, '1'); $('closedMsg').textContent = FULL_TXT; show('vClosed'); return; }
@@ -1002,6 +1008,11 @@
       $('qr').setAttribute('data-code', res.code);
       setJoin(res.join, res.joinOpen, res.joinOff);
       show('vTicket'); watchTicket(res.id);
+      // The address is reported straight to the Google server (tickets from the fast door never pass through it).
+      // An admin can ban an address: then the ticket that was just made is cancelled and the person is told so.
+      if (MYIP) post(API, { action: 'noteIp', event: EVENT_ID, t: res.id, device: DEVICE, ip: MYIP }, true).then(function (n) {
+        if (n && n.banned) { store.del(TK); showBlocked({ name: name, email: email, grade: grade, phone: phone, why: 'banned' }); }
+      }).catch(function () {});
       // The ticket is on screen already. The email is asked for separately, so nobody waits for it.
       if (res.mail === 'later') call({ action: 'mailTicket', event: EVENT_ID, t: res.id, device: DEVICE }, true).then(function (m) {
         if (m && m.mail === 'limit') $('mailHint').textContent = (res.words ? 'Save these words now: tap Save or take a screenshot. ' : 'Save this QR code now: tap Save or take a screenshot. ') + 'Your email will arrive later (today\'s emails are used up). Opening this link again on this phone also shows your ticket.';
