@@ -1,11 +1,11 @@
 // Bouncer offline support + automatic updates.
 // Our own files: shown instantly from the saved copy, updated in the background (works offline too).
 // Libraries from other sites: use the saved copy (they never change), refresh it in the background.
-const CACHE = 'bouncer-v60';
+const CACHE = 'bouncer-v61';
 const SHELL = [
   'app.html', 'index.html', 'join.html', 'camtest.html', 'scanner.js', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'archivo.woff2',
-  'html5-qrcode.min.js', 'jsQR.min.js', 'qrcode.min.js'
+  'html5-qrcode.min.js', 'jsQR.min.js', 'qrcode.min.js', 'leaflet.js', 'leaflet.css'
 ];
 
 self.addEventListener('install', e => {
@@ -23,6 +23,7 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;                        // calls to the sheet always go to the network
   const url = new URL(req.url);
   if (url.hostname.endsWith('script.google.com') || url.hostname.endsWith('googleusercontent.com')) return;
+  if (url.hostname.endsWith('arcgisonline.com') || url.hostname === 'ipwho.is' || url.hostname === 'ipapi.co') return;   // map pictures and IP lookups: never saved
 
   if (url.origin === self.location.origin) {
     // Speed: open instantly from the saved copy, and fetch the newest version in the background.
