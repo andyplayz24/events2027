@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://server.arcgisonline.com; media-src 'self' blob: mediastream:; connect-src 'self' https://ipwho.is https://ipapi.co https://script.google.com https://script.googleusercontent.com https://cdn.jsdelivr.net; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://server.arcgisonline.com; media-src 'self' blob: mediastream:; connect-src 'self' https://server.arcgisonline.com https://ipwho.is https://ipapi.co https://get.geojs.io https://script.google.com https://script.googleusercontent.com https://cdn.jsdelivr.net; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <script>/* Can't be shown inside another site's frame (stops click-jacking). */ if (window.top !== window.self) { try { window.top.location.replace(window.location.href); } catch (e) { document.documentElement.style.display = 'none'; } }</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -13,7 +13,22 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="preload" href="archivo.woff2" as="font" type="font/woff2" crossorigin>
-<style>@font-face { font-family: 'Archivo'; font-style: normal; font-display: swap; font-weight: 100 900; font-stretch: 62% 125%; src: url(archivo.woff2) format('woff2-variations'), url(archivo.woff2) format('woff2'); }</style>
+<style>@font-face { font-family: 'Archivo'; font-style: normal; font-display: swap; font-weight: 100 900; font-stretch: 62% 125%; src: url(archivo.woff2) format('woff2-variations'), url(archivo.woff2) format('woff2'); }  .ipv { background:transparent; color:#bbb; border:0; padding:10px 14px; font:600 14px inherit; }
+  .ipv.on { background:#fff; color:#111; }
+  .ipdot { display:flex; flex-direction:column; align-items:center; cursor:pointer; }
+  .ipdot i { width:18px; height:18px; border-radius:50%; border:2px solid #000; box-shadow:0 0 0 6px rgba(255,210,74,.22); }
+  .ipdot b { margin-top:3px; background:rgba(0,0,0,.82); color:#fff; font:600 12px/1.25 system-ui,sans-serif; padding:3px 8px; border-radius:7px; white-space:nowrap; max-width:170px; overflow:hidden; text-overflow:ellipsis; }
+  .ipdot.alt i { width:14px; height:14px; background:transparent; border:3px solid #fff; box-shadow:0 0 0 2px #000; }
+  .ipdot.alt b { background:rgba(255,255,255,.92); color:#111; }
+  .ippop { font:14px/1.4 system-ui,sans-serif; color:#111; }
+  .ippop .who { font-weight:700; font-size:15px; }
+  .ippop .sm { color:#666; font-size:12px; }
+  #ipMapWrap .maplibregl-popup-close-button { all:unset; position:absolute; top:2px; right:8px; font-size:22px; line-height:1; color:#555; cursor:pointer; padding:4px; }
+  #ipMapWrap .maplibregl-popup-content { padding:14px 16px; border-radius:12px; }
+  .ipcard { padding:12px 0; border-bottom:1px solid var(--line); display:flex; gap:10px; align-items:flex-start; }
+  .ipname { font-weight:700; font-size:16px; line-height:1.3; }
+  .iptag { display:inline-block; font-size:11.5px; font-weight:700; padding:1px 7px; border-radius:6px; border:1px solid var(--line); margin-left:6px; vertical-align:2px; }
+</style>
 <script src="html5-qrcode.min.js" defer></script>
 <script src="qrcode.min.js" defer></script>
 <script src="jsQR.min.js" defer></script>
@@ -489,8 +504,14 @@
   <!-- EVENTS -->
 <div id="ipMapWrap" style="display:none;position:fixed;inset:0;z-index:60;background:#000">
   <div id="ipMapBox" style="position:absolute;inset:0"></div>
-  <button id="ipMapClose" style="position:absolute;top:calc(12px + env(safe-area-inset-top));right:12px;z-index:1000;background:#111;color:#fff;border:1px solid #555;border-radius:10px;padding:10px 16px;font:600 15px inherit">Close</button>
-  <div id="ipMapNote" style="position:absolute;left:12px;right:12px;bottom:calc(26px + env(safe-area-inset-bottom));z-index:1000;background:rgba(0,0,0,.78);color:#fff;border-radius:10px;padding:9px 12px;font-size:12.5px;line-height:1.35;pointer-events:none">Circles show the rough area of each connection, not an address. Tap a dot to see who used it.</div>
+  <div style="position:absolute;top:calc(12px + env(safe-area-inset-top));left:12px;right:12px;z-index:5;display:flex;gap:8px;align-items:center">
+    <div id="ipViews" style="display:flex;background:rgba(17,17,17,.9);border:1px solid #555;border-radius:10px;overflow:hidden">
+      <button data-view="globe" class="ipv on">Globe</button><button data-view="flat" class="ipv">Flat</button><button data-view="tilt" class="ipv">3D</button>
+    </div>
+    <span style="flex:1"></span>
+    <button id="ipMapClose" style="background:#111;color:#fff;border:1px solid #555;border-radius:10px;padding:10px 16px;font:600 15px inherit">Close</button>
+  </div>
+  <div id="ipMapNote" style="position:absolute;left:12px;right:64px;bottom:calc(30px + env(safe-area-inset-bottom));z-index:5;background:rgba(0,0,0,.78);color:#fff;border-radius:10px;padding:9px 12px;font-size:12.5px;line-height:1.35;pointer-events:none">Dots show the rough area of each connection, not an address. Tap a dot to see who used it and every spot the location databases give for it.</div>
 </div>
   <section id="vEvents" class="hidden">
     <div class="row-between">
@@ -1414,7 +1435,7 @@
   };
 
   /* ---------- IP addresses: list + satellite map (area of the connection, never an address) ---------- */
-  var ipl = jget('bq_ips', []), ipGeo = jget('bq_ipgeo', {}), ipAt = 0, ipBusy = false, ipMap = null, ipLayer = null, ipMarks = {};
+  var ipl = jget('bq_ips', []), ipGeo = jget('bq_ipgeo', {}), ipAt = 0, ipBusy = false, ipMap = null, ipMarks = {};
   function ipPrivate(ip) { return /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|f[cd]|fe80|::1$)/.test(ip); }
   function ipPlace(g) { if (!g) return ''; if (g.bad) return 'Place not found'; return [g.city, g.region, g.country].filter(function (x, i, a) { return x && a.indexOf(x) === i; }).join(', '); }
   function ipEvName(id) { var e = events.find(function (x) { return x.id === id; }); return e ? e.name : ''; }
@@ -1426,28 +1447,46 @@
       ipl = r.ips || []; jset('bq_ips', ipl); renderIps(); ipLookup();
     }).catch(function () { renderIps(); });
   }
+  // Asks three separate location databases about one IP. They often disagree a little: every answer is kept, so the map can show all of them.
   function ipFetch(ip) {
-    var get = function (u) { return fetch(u, { credentials: 'omit', referrerPolicy: 'no-referrer' }).then(function (r) { return r.json(); }); };
-    return get('https://ipwho.is/' + encodeURIComponent(ip)).then(function (j) {
-      if (!j || !j.success || typeof j.latitude !== 'number') throw new Error('no');
-      return { lat: j.latitude, lon: j.longitude, city: j.city || '', region: j.region || '', country: j.country || '', isp: (j.connection && (j.connection.isp || j.connection.org)) || '' };
-    }).catch(function () {
-      return get('https://ipapi.co/' + encodeURIComponent(ip) + '/json/').then(function (j) {
-        if (!j || j.error || typeof j.latitude !== 'number') return { bad: 1, at: Date.now() };
-        return { lat: j.latitude, lon: j.longitude, city: j.city || '', region: j.region || '', country: j.country_name || '', isp: j.org || '' };
-      }).catch(function () { return null; });
-    });
+    var get = function (u) { return fetch(u, { credentials: 'omit', referrerPolicy: 'no-referrer' }).then(function (r) { return r.json(); }).catch(function () { return null; }); };
+    var num = function (v) { v = parseFloat(v); return isFinite(v) ? v : null; }, e = encodeURIComponent(ip);
+    return Promise.all([
+      get('https://ipwho.is/' + e).then(function (j) { return j && j.success && num(j.latitude) !== null ? { s: 'ipwho.is', lat: num(j.latitude), lon: num(j.longitude), city: j.city || '', region: j.region || '', country: j.country || '', isp: (j.connection && (j.connection.isp || j.connection.org)) || '' } : null; }),
+      get('https://ipapi.co/' + e + '/json/').then(function (j) { return j && !j.error && num(j.latitude) !== null ? { s: 'ipapi.co', lat: num(j.latitude), lon: num(j.longitude), city: j.city || '', region: j.region || '', country: j.country_name || '', isp: j.org || '' } : null; }),
+      get('https://get.geojs.io/v1/ip/geo/' + e + '.json').then(function (j) { return j && num(j.latitude) !== null ? { s: 'GeoJS', lat: num(j.latitude), lon: num(j.longitude), city: j.city || '', region: j.region || '', country: j.country || '', isp: j.organization_name || '' } : null; })
+    ]).then(function (all) {
+      var ok = all.filter(Boolean); if (!ok.length) return { bad: 1, at: Date.now(), v: 2 };
+      var g = ok[0]; g.v = 2; g.alt = ok.slice(1).map(function (o) { return { s: o.s, lat: o.lat, lon: o.lon, city: o.city || o.region || o.country }; });
+      if (!g.isp) ok.forEach(function (o) { if (!g.isp && o.isp) g.isp = o.isp; });
+      return g;
+    }).catch(function () { return null; });
+  }
+  function ipKm(a, b, c, d) { var r = Math.PI / 180, x = (d - b) * r * Math.cos((a + c) * r / 2), y = (c - a) * r; return Math.sqrt(x * x + y * y) * 6371; }
+  // Every estimate for one IP (the first database's answer, then the others that land somewhere else).
+  function ipSpots(g) {
+    if (!g || g.bad) return [];
+    var out = [{ s: g.s || 'ipwho.is', lat: g.lat, lon: g.lon, city: g.city || g.region || g.country }];
+    (g.alt || []).forEach(function (o) { if (out.every(function (p) { return ipKm(p.lat, p.lon, o.lat, o.lon) > 1; })) out.push(o); });
+    return out;
+  }
+  function ipSpread(g) { var sp = ipSpots(g), m = 0; sp.forEach(function (p) { sp.forEach(function (q) { m = Math.max(m, ipKm(p.lat, p.lon, q.lat, q.lon)); }); }); return m; }
+  function ipEstTxt(g) {
+    var sp = ipSpots(g), n = 1 + ((g && g.alt) || []).length;
+    if (!g || g.bad || n < 2) return '';
+    if (sp.length < 2) return n + ' databases agree on this spot';
+    return sp.length + ' possible spots: ' + sp.map(function (p) { return (p.city || 'unnamed') + ' (' + p.s + ')'; }).join(', ') + ', up to ' + Math.round(ipSpread(g)) + ' km apart';
   }
   // Looks up the area of each new IP once (only the IP number is sent, never a name) and remembers it on this phone.
   function ipLookup() {
     if (ipBusy) return;
-    var todo = ipl.map(function (x) { return x.ip; }).filter(function (ip) { var g = ipGeo[ip]; return !ipPrivate(ip) && (!g || (g.bad && Date.now() - g.at > 864e5)); }).slice(0, 80);
+    var todo = ipl.map(function (x) { return x.ip; }).filter(function (ip) { var g = ipGeo[ip]; return !ipPrivate(ip) && (!g || !g.v || (g.bad && Date.now() - g.at > 864e5)); }).slice(0, 80);
     if (!todo.length) return;
     ipBusy = true;
     var i = 0, step = function () {
-      if (i >= todo.length) { ipBusy = false; jset('bq_ipgeo', ipGeo); renderIps(); ipDraw(); return; }
+      if (i >= todo.length) { ipBusy = false; jset('bq_ipgeo', ipGeo); renderIps(); ipDraw(false); return; }
       var ip = todo[i++];
-      ipFetch(ip).then(function (g) { if (g) ipGeo[ip] = g; if (i % 5 === 0) { jset('bq_ipgeo', ipGeo); renderIps(); } setTimeout(step, 250); });
+      ipFetch(ip).then(function (g) { if (g) ipGeo[ip] = g; if (i % 5 === 0) { jset('bq_ipgeo', ipGeo); renderIps(); } setTimeout(step, 400); });
     };
     step();
   }
@@ -1459,58 +1498,135 @@
       return (x.ip + ' ' + ipPlace(g) + ' ' + ((g && g.isp) || '') + ' ' + x.people.map(function (p) { return p.name; }).join(' ')).toLowerCase().indexOf(q) >= 0;
     });
     $('ipSum').textContent = ipl.length + (ipl.length === 1 ? ' IP' : ' IPs');
-    $('ipList').innerHTML = list.map(function (x) {
-      var g = ipGeo[x.ip], place = ipPrivate(x.ip) ? 'Private network address' : (g ? ipPlace(g) : 'Looking up the area…');
-      var day = x.last ? new Date(x.last).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-      var who = x.people.map(function (p) {
-        var ev = ipEvName(p.event);
-        return '<div style="font-size:13.5px;margin-top:3px">' + esc(p.name) + (p.blocked ? ' <span style="color:var(--sun);font-size:12px;font-weight:700">blocked</span>' : '') + (ev ? ' <span class="muted" style="font-size:12px">' + esc(ev) + '</span>' : '') + '</div>';
+    // One entry per person: their name first, then every connection they used.
+    var ppl = {}, order = [];
+    list.forEach(function (x) { x.people.forEach(function (p) {
+      var k = ipNice(p.name).toLowerCase(), o = ppl[k];
+      if (!o) { o = ppl[k] = { name: ipNice(p.name), blocked: false, event: '', ticket: '', last: 0, ips: [] }; order.push(o); }
+      if (p.blocked) o.blocked = true;
+      if (!o.ticket && p.ticket) { o.ticket = p.ticket; o.event = ipEvName(p.event); } else if (!o.event) o.event = ipEvName(p.event);
+      if (x.last > o.last) o.last = x.last;
+      if (o.ips.indexOf(x) < 0) o.ips.push(x);
+    }); });
+    order.sort(function (a, b) { return b.last - a.last; });
+    $('ipList').innerHTML = order.map(function (o) {
+      var mapIp = '';
+      var lines = o.ips.map(function (x) {
+        var g = ipGeo[x.ip], place = ipPrivate(x.ip) ? 'Private network address' : (g ? ipPlace(g) : 'Looking up the area…');
+        if (!mapIp && g && !g.bad) mapIp = x.ip;
+        var others = x.people.map(function (p) { return ipNice(p.name); }).filter(function (n) { return n.toLowerCase() !== o.name.toLowerCase(); });
+        return '<div style="margin-top:7px;font-size:13px;word-break:break-all"><span style="font-weight:700">' + esc(x.ip) + '</span>' + (x.banned ? '<span class="iptag" style="color:var(--sun);border-color:var(--sun)">IP ban on</span>' : '') + '</div>' +
+          '<div class="muted" style="font-size:12.5px;line-height:1.35;margin-top:1px">' + esc(place) + (g && g.isp ? ' · ' + esc(g.isp) : '') + '</div>' +
+          (ipEstTxt(g) ? '<div class="muted" style="font-size:12.5px;line-height:1.35;margin-top:1px">' + esc(ipEstTxt(g)) + '</div>' : '') +
+          (others.length ? '<div style="font-size:12.5px;line-height:1.35;margin-top:1px;color:var(--sun)">Same connection as ' + esc(others.slice(0, 6).join(', ')) + (others.length > 6 ? ' and ' + (others.length - 6) + ' more' : '') + '</div>' : '');
       }).join('');
-      return '<div style="padding:11px 0;border-bottom:1px solid var(--line)"><div style="display:flex;gap:10px;align-items:flex-start">' +
-        '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:15px;word-break:break-all">' + esc(x.ip) + (x.banned ? ' <span style="color:var(--sun);font-size:12px">IP ban on</span>' : '') + (x.people.length > 1 ? ' <span class="muted" style="font-weight:500;font-size:12px">' + x.people.length + ' people</span>' : '') + '</div>' +
-        '<div class="muted" style="font-size:12.5px;line-height:1.35;margin-top:2px">' + esc(place) + (g && g.isp ? ' · ' + esc(g.isp) : '') + (day ? ' · last seen ' + esc(day) : '') + '</div>' + who + '</div>' +
-        (g && !g.bad ? '<button class="btn btn-ghost btn-small" style="flex:none" data-ipmap="' + esc(x.ip) + '">Map</button>' : '') + '</div></div>';
+      var day = o.last ? new Date(o.last).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+      return '<div class="ipcard"><div style="flex:1;min-width:0"><div class="ipname">' + esc(o.name) + (o.blocked ? '<span class="iptag" style="color:var(--sun);border-color:var(--sun)">Blocked</span>' : '') + '</div>' +
+        '<div class="muted" style="font-size:12.5px">' + esc([o.event, o.ticket, day ? 'last seen ' + day : ''].filter(Boolean).join(' · ') || 'No ticket') + '</div>' + lines + '</div>' +
+        (mapIp ? '<button class="btn btn-ghost btn-small" style="flex:none" data-ipmap="' + esc(mapIp) + '">Map</button>' : '') + '</div>';
     }).join('') || '<div class="muted" style="font-size:13px">' + (q ? 'Nothing matches.' : 'No IP saved yet. They are recorded from each new sign-up.') + '</div>';
+    $('ipSum').textContent = (q ? order.length + ' of ' : '') + ipl.length + (ipl.length === 1 ? ' IP' : ' IPs');
   }
+  // "anabelle NADIA" -> "Anabelle Nadia"
+  function ipNice(n) { return String(n || '').trim().replace(/\s+/g, ' ').toLowerCase().replace(/(^|[\s'-])([a-zà-ÿ])/g, function (m, a, c) { return a + c.toUpperCase(); }) || 'No name'; }
   function ipLib() {
-    if (window.L) return Promise.resolve();
+    if (window.maplibregl) return Promise.resolve();
     return new Promise(function (ok, no) {
-      var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'leaflet.css'; document.head.appendChild(l);
-      var sc = document.createElement('script'); sc.src = 'leaflet.js'; sc.onload = function () { ok(); }; sc.onerror = function () { no(new Error('map')); }; document.head.appendChild(sc);
+      var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'maplibre-gl.css'; document.head.appendChild(l);
+      var sc = document.createElement('script'); sc.src = 'maplibre-gl.js'; sc.onload = function () { ok(); }; sc.onerror = function () { no(new Error('map')); }; document.head.appendChild(sc);
     });
   }
+  var ipPop = null, ipView = 'globe', ipReady = false;
   function ipDraw(focus) {
-    if (!ipMap || !window.L) return;
-    ipLayer.clearLayers(); ipMarks = {};
+    if (!ipMap || !ipReady) return;
+    Object.keys(ipMarks).forEach(function (k) { if (ipMarks[k].__own) ipMarks[k].remove(); }); ipMarks = {};
     var spots = {}, pts = [];
     ipl.forEach(function (x) { var g = ipGeo[x.ip]; if (!g || g.bad) return; var k = g.lat.toFixed(3) + ',' + g.lon.toFixed(3); (spots[k] || (spots[k] = { g: g, ips: [] })).ips.push(x); });
     Object.keys(spots).forEach(function (k) {
       var s = spots[k], g = s.g, ban = s.ips.some(function (x) { return x.banned; }), col = ban ? '#ff5a4d' : '#ffd24a';
-      var html = '<div style="font:14px/1.4 system-ui,sans-serif;color:#111;max-width:240px"><b>' + esc(ipPlace(g) || 'Unknown place') + '</b>' + (g.isp ? '<br>' + esc(g.isp) : '') +
-        '<br><span style="color:#666;font-size:12px">Rough area of the connection, not an address.</span>' +
+      var names = []; s.ips.forEach(function (x) { x.people.forEach(function (p) { var n = ipNice(p.name); if (names.indexOf(n) < 0) names.push(n); }); });
+      var html = '<div class="ippop"><b>' + esc(ipPlace(g) || 'Unknown place') + '</b>' + (g.isp ? '<br>' + esc(g.isp) : '') +
+        '<br><span class="sm">Rough area of the connection, not an address.</span>' +
         s.ips.slice(0, 25).map(function (x) {
-          return '<div style="margin-top:7px;border-top:1px solid #ddd;padding-top:6px"><b style="word-break:break-all">' + esc(x.ip) + '</b>' + (x.banned ? ' <span style="color:#c00;font-size:12px">IP ban on</span>' : '') + '<br>' +
-            x.people.slice(0, 12).map(function (p) { return esc(p.name) + (p.blocked ? ' (blocked)' : ''); }).join('<br>') + '</div>';
-        }).join('') + (s.ips.length > 25 ? '<div style="margin-top:6px;color:#666">and ' + (s.ips.length - 25) + ' more</div>' : '') + '</div>';
-      L.circle([g.lat, g.lon], { radius: 5000, color: col, weight: 1, fillColor: col, fillOpacity: .12, interactive: false }).addTo(ipLayer);
-      var m = L.circleMarker([g.lat, g.lon], { radius: 9, color: '#000', weight: 2, fillColor: col, fillOpacity: 1 }).addTo(ipLayer).bindPopup(html, { maxHeight: 300 });
-      s.ips.forEach(function (x) { ipMarks[x.ip] = m; }); pts.push([g.lat, g.lon]);
+          return '<div style="margin-top:8px;border-top:1px solid #ddd;padding-top:7px">' +
+            x.people.slice(0, 12).map(function (p) { var ev = ipEvName(p.event); return '<div class="who">' + esc(ipNice(p.name)) + (p.blocked ? ' <span style="color:#c00;font-size:12px">blocked</span>' : '') + '</div>' + (ev ? '<div class="sm">' + esc(ev) + '</div>' : ''); }).join('') +
+            '<div class="sm" style="margin-top:3px;word-break:break-all">' + esc(x.ip) + (x.banned ? ' · <span style="color:#c00">IP ban on</span>' : '') + '</div>' +
+            (ipEstTxt(ipGeo[x.ip]) ? '<div class="sm" style="margin-top:2px">' + esc(ipEstTxt(ipGeo[x.ip])) + '</div>' : '') + '</div>';
+        }).join('') + (s.ips.length > 25 ? '<div class="sm" style="margin-top:6px">and ' + (s.ips.length - 25) + ' more</div>' : '') + '</div>';
+      var el = document.createElement('div'); el.className = 'ipdot';
+      el.innerHTML = '<i style="background:' + col + '"></i>' + names.slice(0, 6).map(function (n) { return '<b>' + esc(n) + '</b>'; }).join('') + (names.length > 6 ? '<b>+' + (names.length - 6) + ' more</b>' : '');
+      var mk = new maplibregl.Marker({ element: el, anchor: 'top', offset: [0, -9] }).setLngLat([g.lon, g.lat]).addTo(ipMap); mk.__own = true; mk.__html = html; mk.__ips = s.ips.map(function (x) { return x.ip; });
+      el.addEventListener('click', function (e) { e.stopPropagation(); ipShow(mk); });
+      s.ips.forEach(function (x) { ipMarks[x.ip] = mk; }); pts.push([g.lon, g.lat]);
     });
-    if (focus && ipMarks[focus]) { var mk = ipMarks[focus]; ipMap.flyTo(mk.getLatLng(), 12, { duration: 0.8 }); ipMap.once('moveend', function () { mk.openPopup(); }); }
-    else if (focus !== false && pts.length) ipMap.fitBounds(pts, { padding: [40, 40], maxZoom: 11 });
+    if (focus && ipMarks[focus]) { var f = ipMarks[focus]; ipMap.jumpTo({ center: f.getLngLat(), zoom: Math.max(ipMap.getZoom(), 3) }); if (ipMap.getZoom() < 10) ipMap.easeTo({ zoom: 11, duration: 1500 }); ipShow(f); }
+    else if (focus !== false && pts.length) {
+      var b = new maplibregl.LngLatBounds(pts[0], pts[0]); pts.forEach(function (p) { b.extend(p); });
+      ipMap.fitBounds(b, { padding: 90, maxZoom: 9, duration: 2200, essential: true });
+    }
+  }
+  var ipAlt = [];
+  var IP_NOTE = '';
+  function ipHide() {
+    ipAlt.forEach(function (m) { m.remove(); }); ipAlt = [];
+    var note = $('ipMapNote'); if (!IP_NOTE) IP_NOTE = note.textContent; else { note.textContent = IP_NOTE; note.style.pointerEvents = 'none'; note.style.background = 'rgba(0,0,0,.78)'; }
+  }
+  function ipShow(mk) {
+    if (!IP_NOTE) IP_NOTE = $('ipMapNote').textContent;
+    ipAlt.forEach(function (m) { m.remove(); }); ipAlt = [];
+    // The other databases' answers for this connection, as hollow dots, so every possible spot is on the map.
+    var seen = [], n = 1;
+    (mk.__ips || []).forEach(function (ip) { ipSpots(ipGeo[ip]).slice(1).forEach(function (o) {
+      if (seen.some(function (p) { return ipKm(p.lat, p.lon, o.lat, o.lon) < 1; })) return; seen.push(o); n++;
+      var el = document.createElement('div'); el.className = 'ipdot alt';
+      el.innerHTML = '<i></i><b>Spot ' + n + ': ' + esc(o.city || 'unnamed') + '</b>';
+      ipAlt.push(new maplibregl.Marker({ element: el, anchor: 'top', offset: [0, -7] }).setLngLat([o.lon, o.lat]).addTo(ipMap));
+    }); });
+    // The details open in a sheet at the bottom, so they never cover the dots.
+    var note = $('ipMapNote'); note.style.pointerEvents = 'auto'; note.style.background = '#fff'; note.style.maxHeight = '38%'; note.style.overflow = 'auto';
+    note.innerHTML = mk.__html; note.scrollTop = 0;
+    var pad = { top: 110, bottom: Math.round(ipMap.getContainer().clientHeight * 0.42) + 40, left: 90, right: 90 };
+    if (!seen.length) ipMap.easeTo({ center: mk.getLngLat(), padding: pad, duration: 600 });
+    if (seen.length) {
+      var b = new maplibregl.LngLatBounds(mk.getLngLat(), mk.getLngLat()); seen.forEach(function (o) { b.extend([o.lon, o.lat]); });
+      ipMap.fitBounds(b, { padding: pad, maxZoom: 12, duration: 1200 });
+    }
+  }
+  // Globe: the round earth. Flat: the classic map. 3D: tilts the camera (works on either).
+  function ipSetView(v) {
+    if (!ipMap) return;
+    if (v === 'tilt') { var on = ipMap.getPitch() < 20; ipMap.easeTo({ pitch: on ? 60 : 0, duration: 700 }); }
+    else { ipView = v; try { ipMap.setProjection({ type: v === 'globe' ? 'globe' : 'mercator' }); } catch (e) {} store.set('bq_ipview', v); }
+    ipPaintViews();
+  }
+  function ipPaintViews() {
+    var tilted = ipMap && ipMap.getPitch() >= 20;
+    [].forEach.call(document.querySelectorAll('#ipViews .ipv'), function (b) { var v = b.getAttribute('data-view'); b.classList.toggle('on', v === 'tilt' ? tilted : v === ipView); });
   }
   function ipOpenMap(focus) {
     $('ipMapWrap').style.display = 'block';
     ipLib().then(function () {
       if (!ipMap) {
-        ipMap = L.map('ipMapBox', { zoomControl: true, attributionControl: true, zoomSnap: 0, zoomDelta: 0.5, wheelPxPerZoomLevel: 90, inertia: true, inertiaDeceleration: 2200, bounceAtZoomLimits: false, tap: false }).setView([25.2, 55.3], 9);
-        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, keepBuffer: 4, updateWhenIdle: false, updateWhenZooming: false, attribution: 'Imagery &copy; Esri, Maxar, Earthstar Geographics' }).addTo(ipMap);
-        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }).addTo(ipMap);
-        ipLayer = L.layerGroup().addTo(ipMap);
-      }
-      setTimeout(function () { ipMap.invalidateSize(); ipDraw(focus || ''); }, 60);
+        ipView = store.get('bq_ipview') === 'flat' ? 'flat' : 'globe';
+        var esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+        ipMap = new maplibregl.Map({
+          container: 'ipMapBox', center: [54.5, 24.8], zoom: 1.4, maxPitch: 75, attributionControl: { compact: true }, dragRotate: true, touchPitch: true,
+          style: { version: 8, projection: { type: ipView === 'globe' ? 'globe' : 'mercator' },
+            sky: { 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 6, 0.4, 9, 0] },
+            sources: {
+              sat: { type: 'raster', tiles: [esri + 'World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 19, attribution: 'Imagery &copy; Esri, Maxar, Earthstar Geographics' },
+              lab: { type: 'raster', tiles: [esri + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 19 } },
+            layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#05070d' } }, { id: 'sat', type: 'raster', source: 'sat' }, { id: 'lab', type: 'raster', source: 'lab' }] }
+        });
+        ipMap.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+        ipMap.on('pitchend', ipPaintViews);
+        ipMap.on('click', function () { if (IP_NOTE) ipHide(); });
+        ipMap.on('load', function () { ipReady = true; ipPaintViews(); ipDraw(focus || ''); });
+        ipMap.on('error', function () {});
+      } else { ipMap.resize(); ipDraw(focus || ''); }
     }).catch(function () { $('ipMapNote').textContent = 'The map could not load. Check your connection and try again.'; });
   }
+  $('ipViews').onclick = function (e) { var b = e.target.closest ? e.target.closest('[data-view]') : null; if (b) ipSetView(b.getAttribute('data-view')); };
   $('ipFold').addEventListener('toggle', function () { if (this.open) { renderIps(); loadIps(true); } });
   $('ipSearch').oninput = renderIps;
   $('ipMapBtn').onclick = function () { ipOpenMap(''); };
