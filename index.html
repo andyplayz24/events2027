@@ -556,7 +556,7 @@
       : ' Because of that, sign-ups from this device are now blocked, and opening the link again won\'t work.';
     var why;
     if (bi.why === 'phone') why = 'You typed a wrong WhatsApp number twice. You had one chance to fix it.';
-    else if (bi.why === 'email') why = 'You typed a wrong email or number twice. You had one chance to fix it.';
+    else if (bi.why === 'email') why = 'Your email address is fake or does not exist: either a wrong email was typed twice, or the ticket email we sent could not be delivered.';
     else if (bi.why === 'banned') why = 'You were banned by the organisers.';
     else if (bi.why === 'photo') why = 'Your profile photo didn\'t show your face, twice. A clear photo of your face is needed to get in.';
     else why = 'You picked grade ' + (bi.grade || '9 or 10') + '. This event is only for grades 11 and 12.';
@@ -1013,6 +1013,12 @@
       if (MYIP) post(API, { action: 'noteIp', event: EVENT_ID, t: res.id, device: DEVICE, ip: MYIP }, true).then(function (n) {
         if (n && n.banned) { store.del(TK); showBlocked({ name: name, email: email, grade: grade, phone: phone, why: 'banned' }); }
       }).catch(function () {});
+      // Fake email check: if the ticket email comes back as "address not found", the ticket is cancelled within about half a minute and the person is told why.
+      [25000, 70000].forEach(function (ms) { setTimeout(function () {
+        post(API, { action: 'mailCheck', event: EVENT_ID, t: res.id, device: DEVICE }, true).then(function (m) {
+          if (m && m.fake) { store.del(TK); showBlocked({ name: name, email: email, grade: grade, phone: phone, why: 'email' }); }
+        }).catch(function () {});
+      }, ms); });
       // The ticket is on screen already. The email is asked for separately, so nobody waits for it.
       if (res.mail === 'later') call({ action: 'mailTicket', event: EVENT_ID, t: res.id, device: DEVICE }, true).then(function (m) {
         if (m && m.mail === 'limit') $('mailHint').textContent = (res.words ? 'Save these words now: tap Save or take a screenshot. ' : 'Save this QR code now: tap Save or take a screenshot. ') + 'Your email will arrive later (today\'s emails are used up). Opening this link again on this phone also shows your ticket.';
