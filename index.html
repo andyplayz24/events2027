@@ -373,6 +373,9 @@
   var EVENT_ID = (new URLSearchParams(location.search).get('event') || '').trim();
   // The door QR code (printed from the staff app) adds a door code to the link: that sign-up is marked "at the door".
   var DOOR = (new URLSearchParams(location.search).get('door') || '').trim().slice(0, 40);
+  // Which organiser this link belongs to (empty = the first one). It is sent with every question to the server.
+  var SCHOOL = (new URLSearchParams(location.search).get('s') || '').trim().toUpperCase();
+  if (!/^[A-Z0-9]{4}$/.test(SCHOOL)) SCHOOL = '';
   var DEVICE = store.get('lfigp_dev');
   if (!DEVICE) DEVICE = 'D' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   store.set('lfigp_dev', DEVICE);
@@ -452,6 +455,7 @@
     var m = /^ip=([0-9a-fA-F:.]{7,45})$/m.exec(t || ''); if (m) MYIP = m[1];
   }).catch(function () {}); } catch (e) {}
   function post(url, p, keep, ms) {
+    if (SCHOOL && p && !p.s) p.s = SCHOOL;
     var opt = { method: 'POST', body: JSON.stringify(p), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, credentials: 'omit', redirect: 'follow', keepalive: !!keep };
     var timer = null;
     if (ms && window.AbortController) { var ac = new AbortController(); opt.signal = ac.signal; timer = setTimeout(function () { ac.abort(); }, ms); }
@@ -495,7 +499,7 @@
   }
   function direct(p, keep) { return post(API, p, keep); }
   function call0(p, keep) {
-    if (FAST && !DOOR && Date.now() > fastOff) {
+    if (FAST && !DOOR && !SCHOOL && Date.now() > fastOff) {
       // The first question the page asks ("hello") also shows whether the fast door works here: it gets 9 seconds, then the page stops using it.
       return post(FAST, p, keep, p.action === 'hello' ? 9000 : 0).then(function (res) {
         // "Busy" twice in a row from the fast door (for example its database cannot answer): this page goes to the Google server directly for 10 minutes.
@@ -579,7 +583,7 @@
   // A device that was turned away stays blocked: refreshing or reopening the link shows the same screen.
   // Only Andrea can lift it, by typing YES in the "Unblock" column of the sheet's "Blocked" tab.
   // Blocked once = blocked for every event on this phone.
-  var BK = 'lfigp_blocked', BI = 'lfigp_bi';
+  var BK = 'lfigp_blocked' + (SCHOOL ? '_' + SCHOOL : ''), BI = 'lfigp_bi' + (SCHOOL ? '_' + SCHOOL : '');
   // A wrong email or number twice only blocks ONE event: on another event's link that block is not shown.
   // (A wrong grade, a ban or two bad selfies still block every event.)
   var bi0 = {}; try { bi0 = JSON.parse(store.get(BI) || '{}'); } catch (e) {}

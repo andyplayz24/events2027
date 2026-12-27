@@ -537,6 +537,30 @@
         <div id="ipList"><div class="muted" style="font-size:13px">Loading…</div></div>
       </div>
     </details>
+    <details class="fold admin-only hidden" id="supFold" style="margin-top:10px">
+      <summary><span id="supName">Your school</span><span class="sum" id="supSum"></span></summary>
+      <div class="fbody" style="padding:0 16px 16px">
+        <div class="muted" style="font-size:12.5px;line-height:1.4;margin-bottom:10px">Need help? Switch on support access and the app's owner can open your events for 24 hours. Every visit is written in the "Support Log" tab of your Sheet. It switches itself off after 24 hours.</div>
+        <button class="btn btn-ghost btn-small" id="supBtn">Support access: off</button>
+        <div class="msg" id="supMsg"></div>
+      </div>
+    </details>
+    <details class="fold hidden" id="ownFold" style="margin-top:10px">
+      <summary><span>Schools</span><span class="sum" id="ownSum">Tap to load</span></summary>
+      <div class="fbody" style="padding:0 16px 16px">
+        <div id="ownPending"></div>
+        <div id="ownList"><div class="muted" style="font-size:13px">Loading…</div></div>
+        <div style="margin-top:16px;border-top:1px solid var(--line);padding-top:14px">
+          <div class="eyebrow">Add a school</div>
+          <input id="ownName" placeholder="School or organiser name" style="margin:8px 0">
+          <input id="ownHost" placeholder="Host's first name" style="margin-bottom:8px">
+          <input id="ownEmail" placeholder="Host's email (optional)" inputmode="email" style="margin-bottom:8px">
+          <button class="btn btn-pink btn-small" id="ownAdd">Create school</button>
+          <div class="msg" id="ownMsg"></div>
+          <div id="ownNew"></div>
+        </div>
+      </div>
+    </details>
   </section>
 
   <!-- NEW EVENT -->
@@ -820,7 +844,7 @@
   };
   var API = 'https://script.google.com/macros/s/AKfycbyPPVz5aTOPchqY-gLZQHAKvSbPzOoAP-PtlQ0CxBHIl9lAvvSKUf9ifcSeobZWCeXcYw/exec';
   var BASE = new URL('./', location.href).href;
-  var cfg = { url: BASE, key: store.get('ev_key'), me: store.get('ev_me') };
+  var cfg = { url: BASE, key: store.get('ev_key'), me: store.get('ev_me'), s: store.get('ev_school') || '' };
   function jget(k, d) { try { return JSON.parse(store.get(k)) || d; } catch (e) { return d; } }
   function jset(k, v) { store.set(k, JSON.stringify(v)); }
   // Guest lists are kept on the phone so the door works with no internet at all.
@@ -844,6 +868,7 @@
   function api(action, params) {
     var p = { action: action, key: cfg.key };
     for (var k in (params || {})) p[k] = String(params[k]);
+    if (cfg.s) p.s = cfg.s;
     if (navigator.onLine === false) { setLive(false); return Promise.reject(new Error('offline')); }
     var ctrl = window.AbortController ? new AbortController() : null;
     var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 45000);
@@ -860,7 +885,7 @@
     return dt.getFullYear() === new Date().getFullYear() ? t : t + ' ' + dt.getFullYear();
   }
   function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
-  function signupLink(ev) { return BASE + '?event=' + encodeURIComponent(ev.id); }
+  function signupLink(ev) { return BASE + '?event=' + encodeURIComponent(ev.id) + (cfg.s ? '&s=' + cfg.s : ''); }
   function initials(n) { var p = String(n).trim().split(/\s+/); return ((p[0] || '')[0] || '') + ((p.length > 1 ? p[p.length - 1][0] : '') || ''); }
   function avColor(id) { var h = 0; for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 997; return AV[h % AV.length]; }
   function pct(a, b) { return b ? Math.round(a / b * 100) : 0; }
@@ -919,7 +944,7 @@
   /* ---------- staff codes ---------- */
   // This phone's code was replaced or switched off (for example after a lost phone): sign out here.
   function signedOut() {
-    store.set('ev_key', ''); cfg.key = ''; $('key').value = '';
+    store.set('ev_key', ''); store.set('ev_school', ''); cfg.key = ''; cfg.s = ''; $('key').value = '';
     $('staffBox').classList.add('hidden');
     go('vSettings', false);
     $('setMsg').textContent = 'Your staff code was changed or switched off. Ask an admin for your new code.';
@@ -966,12 +991,14 @@
 
   /* ---------- unlock ---------- */
   $('saveBtn').onclick = function () {
-    var key = $('key').value.trim();
+    var key = $('key').value.trim(), sch = '';
+    // A code from another school looks like ABCD.xxxx-xxxx: the first part says which school.
+    var mk = /^([A-Za-z0-9]{4})\.(.+)$/.exec(key); if (mk) { sch = mk[1].toUpperCase(); key = mk[2]; }
     $('setMsg').textContent = 'Checking…';
-    cfg = { url: BASE, key: key };
+    cfg = { url: BASE, key: key, s: sch };
     api('ping', { base: BASE }).then(function (r) {
       if (!r.ok) { $('setMsg').textContent = 'That key is not right. Check it and try again.'; return; }
-      store.set('ev_key', key); store.set('ev_me', r.name || ''); cfg.me = r.name || ''; setRole(r.role);
+      store.set('ev_key', key); store.set('ev_school', sch); store.set('ev_me', r.name || ''); cfg.me = r.name || ''; setRole(r.role); loadSchool();
       $('setMsg').textContent = 'Signed in as ' + cfg.me; sayHello(); weakNote(r); loadStaff();
       history = []; go('vEvents', false);
     }).catch(function () { $('setMsg').textContent = 'No connection. Check your internet and try again.'; });
@@ -1635,6 +1662,88 @@
   $('ipMapBtn').onclick = function () { ipOpenMap(''); };
   $('ipMapClose').onclick = function () { $('ipMapWrap').style.display = 'none'; };
   $('ipList').onclick = function (e) { var b = e.target.closest ? e.target.closest('[data-ipmap]') : null; if (b) ipOpenMap(b.getAttribute('data-ipmap')); };
+
+  /* ---------- Schools: the owner's list, and each school's own support switch ---------- */
+  var SCH = null, ownData = null, ownBills = {};
+  function loadSchool() {
+    api('mySchool').then(function (r) {
+      if (!r || !r.ok) return;
+      SCH = r;
+      $('ownFold').classList.toggle('hidden', !r.owner);
+      $('supFold').classList.toggle('hidden', !r.school || !!r.visit);
+      if (r.school) { $('supName').textContent = r.school.name; paintSupport(r.school.support, r.school.supportUntil); }
+    }).catch(function () {});
+  }
+  function paintSupport(on, until) {
+    $('supBtn').textContent = on ? 'Support access: ON' : 'Support access: off';
+    $('supBtn').className = 'btn btn-small ' + (on ? 'btn-pink' : 'btn-ghost');
+    $('supSum').textContent = on ? 'Support on until ' + new Date(until).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Code ' + (cfg.s || '');
+  }
+  $('supBtn').onclick = function () {
+    var on = !(SCH && SCH.school && SCH.school.support);
+    $('supMsg').textContent = 'Saving…';
+    api('support', { on: on ? '1' : '0' }).then(function (r) {
+      if (!r.ok) { $('supMsg').textContent = r.error || 'Could not save.'; return; }
+      SCH.school.support = r.support; SCH.school.supportUntil = r.supportUntil; paintSupport(r.support, r.supportUntil);
+      $('supMsg').textContent = r.support ? 'The owner can now open your events for 24 hours.' : 'Support access is off.';
+    }).catch(function () { $('supMsg').textContent = 'No connection. Not saved.'; });
+  };
+  function money(n) { return (Math.round(n * 100) / 100).toLocaleString(); }
+  function loadOwner() {
+    api('schools').then(function (r) {
+      if (!r.ok) { $('ownList').innerHTML = '<div class="muted" style="font-size:13px">' + esc(r.error || 'Could not load.') + '</div>'; return; }
+      ownData = r; renderOwner();
+    }).catch(function () {});
+  }
+  function renderOwner() {
+    if (!ownData) return;
+    var sc = ownData.schools || [], pend = ownData.pending || [];
+    $('ownSum').textContent = sc.length + (sc.length === 1 ? ' school' : ' schools') + (pend.length ? ', ' + pend.length + ' waiting' : '');
+    $('ownPending').innerHTML = pend.length ? '<div class="eyebrow" style="color:var(--sun)">Events waiting for your approval</div>' + pend.map(function (x) {
+      var s1 = sc.find(function (y) { return y.id === x.s; });
+      return '<div style="display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)"><div style="flex:1;min-width:0"><div style="font-weight:700">' + esc(x.name || x.ev) + '</div><div class="muted" style="font-size:12.5px">' + esc(s1 ? s1.name : x.s) + '</div></div>' +
+        '<button class="btn btn-pink btn-small" data-appr="' + esc(x.s) + '|' + esc(x.ev) + '">Approve</button></div>';
+    }).join('') + '<div style="height:12px"></div>' : '';
+    $('ownList').innerHTML = sc.map(function (x) {
+      var b = ownBills[x.id];
+      return '<div style="padding:12px 0;border-bottom:1px solid var(--line)"><div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1;min-width:0">' +
+        '<div style="font-weight:700;font-size:16px">' + esc(x.name) + ' <span class="muted" style="font-weight:500;font-size:12px">code ' + esc(x.id) + '</span></div>' +
+        '<div class="muted" style="font-size:12.5px;line-height:1.4">Host: ' + esc(x.host || '') + (x.email ? ' · ' + esc(x.email) : '') + '<br>Fee ' + money(x.fee) + ' + ' + x.pct + '% per event' + (x.support ? ' · <span style="color:var(--sun)">support access is on</span>' : '') + '</div></div>' +
+        '<div style="flex:none;display:flex;flex-direction:column;gap:6px"><button class="btn btn-small ' + (x.on ? 'btn-ghost' : 'btn-pink') + '" data-onoff="' + esc(x.id) + '">' + (x.on ? 'On: tap to switch off' : 'OFF: tap to switch on') + '</button>' +
+        '<button class="btn btn-ghost btn-small" data-bill="' + esc(x.id) + '">' + (b ? 'Refresh bill' : 'Show bill') + '</button></div></div>' +
+        (b ? '<div style="margin-top:8px">' + (b.events.length ? b.events.map(function (e) {
+          return '<div style="border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:6px"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(e.name) + '</b><span class="muted" style="font-size:12.5px">' + esc(e.status) + (e.approved ? '' : ' · not approved') + '</span></div>' +
+            '<div class="muted" style="font-size:13px;line-height:1.5;margin-top:4px">' + e.scanned + ' scanned in of ' + e.signed + ' signed up<br>Collected at the door: ' + money(e.collected) + '<br>Your share: ' + money(e.fee) + ' + ' + e.pct + '% = <b style="color:var(--text)">' + money(e.total) + '</b></div>' +
+            '<div style="display:flex;gap:6px;margin-top:8px"><button class="btn btn-small ' + (e.paid ? 'btn-pink' : 'btn-ghost') + '" data-paid="' + esc(x.id) + '|' + esc(e.id) + '|' + (e.paid ? '0' : '1') + '">' + (e.paid ? 'Paid' : 'Mark as paid') + '</button>' +
+            '<button class="btn btn-ghost btn-small" data-appr="' + esc(x.id) + '|' + esc(e.id) + '|' + (e.approved ? '0' : '1') + '">' + (e.approved ? 'Take approval back' : 'Approve event') + '</button></div></div>';
+        }).join('') : '<div class="muted" style="font-size:13px">No events yet.</div>') + '</div>' : '') + '</div>';
+    }).join('') || '<div class="muted" style="font-size:13px">No schools yet. Add the first one below.</div>';
+  }
+  function loadBill(id) { return api('bill', { school: id }).then(function (r) { if (r.ok) { ownBills[id] = r; renderOwner(); } else $('ownMsg').textContent = r.error || 'Could not load the bill.'; }); }
+  $('ownFold').addEventListener('toggle', function () { if (this.open) loadOwner(); });
+  $('ownFold').onclick = function (e) {
+    var t = e.target.closest ? e.target.closest('[data-onoff],[data-bill],[data-appr],[data-paid]') : null; if (!t) return;
+    if (t.hasAttribute('data-onoff')) {
+      var id = t.getAttribute('data-onoff'), x = ownData.schools.find(function (y) { return y.id === id; }); if (!x) return;
+      if (x.on && t.dataset.sure !== '1') { t.dataset.sure = '1'; t.textContent = 'Tap again to switch off'; setTimeout(function () { t.dataset.sure = ''; renderOwner(); }, 4000); return; }
+      api('setSchool', { school: id, on: x.on ? '0' : '1' }).then(function (r) { if (r.ok) { x.on = r.school.on; renderOwner(); } });
+    } else if (t.hasAttribute('data-bill')) { t.textContent = 'Loading…'; loadBill(t.getAttribute('data-bill')).catch(function () {}); }
+    else if (t.hasAttribute('data-appr')) { var a = t.getAttribute('data-appr').split('|'); t.textContent = 'Saving…'; api('approveEvent', { school: a[0], event: a[1], on: a[2] === '0' ? '0' : '1' }).then(function () { loadOwner(); if (ownBills[a[0]]) loadBill(a[0]); }); }
+    else if (t.hasAttribute('data-paid')) { var b = t.getAttribute('data-paid').split('|'); t.textContent = 'Saving…'; api('billPaid', { school: b[0], event: b[1], on: b[2] }).then(function () { loadBill(b[0]); }); }
+  };
+  $('ownAdd').onclick = function () {
+    var name = $('ownName').value.trim(); if (!name) { $('ownMsg').textContent = 'Type the school or organiser name.'; return; }
+    $('ownMsg').textContent = 'Creating the school and its Sheet…'; $('ownAdd').disabled = true;
+    api('createSchool', { name: name, host: $('ownHost').value.trim(), email: $('ownEmail').value.trim() }).then(function (r) {
+      $('ownAdd').disabled = false;
+      if (!r.ok) { $('ownMsg').textContent = r.error || 'Could not create it.'; return; }
+      $('ownMsg').textContent = ''; $('ownName').value = ''; $('ownHost').value = ''; $('ownEmail').value = '';
+      $('ownNew').innerHTML = '<div style="border:1px solid var(--sun);border-radius:10px;padding:12px;margin-top:10px"><b>' + esc(r.school.name) + ' is ready.</b><div class="muted" style="font-size:13px;line-height:1.45;margin-top:6px">Send the host this link and this code. The code is shown only once.</div>' +
+        '<div style="font-size:13px;margin-top:8px;word-break:break-all">Link: <b>' + esc(BASE.replace(/index\.html$/, '') + 'app.html') + '</b></div>' +
+        '<div style="font-size:15px;margin-top:6px;word-break:break-all">Code: <b>' + esc(r.code) + '</b></div></div>';
+      loadOwner();
+    }).catch(function () { $('ownAdd').disabled = false; $('ownMsg').textContent = 'No connection. Try again.'; });
+  };
   function renderGuests(loading) {
     renderNew();
     var q = $('search').value.trim().toLowerCase();
@@ -2401,7 +2510,7 @@
       go2();
     });
   }
-  if (!cfg.key) go('vSettings', false); else { go('vEvents', false); api('ping', { base: BASE }).then(function (r) { if (r.ok) { cfg.me = r.name; store.set('ev_me', r.name); setRole(r.role); sayHello(); weakNote(r); setTimeout(syncAll, 2500); } }).catch(function () {}); }
+  if (!cfg.key) go('vSettings', false); else { go('vEvents', false); api('ping', { base: BASE }).then(function (r) { if (r.ok) { cfg.me = r.name; store.set('ev_me', r.name); setRole(r.role); sayHello(); weakNote(r); loadSchool(); setTimeout(syncAll, 2500); } }).catch(function () {}); }
 })();
 </script>
 </body>
